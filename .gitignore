@@ -19,6 +19,8 @@ captures/
 *.jks
 *.keystore
 keystore.properties
+*.apk
+dist/
 
 # OS / editor
 .DS_Store
