@@ -29,6 +29,7 @@ class KeySlot(
     private val clock: () -> Long = { System.currentTimeMillis() / 1000L }
 ) {
     private var keyBytes: ByteArray = key.copyOf()
+    private var destroyConfirmed: Boolean = false
     var views: Long = initialViews
         private set
 
@@ -79,6 +80,11 @@ class KeySlot(
     @Synchronized
     fun tryView(nowOverride: Long? = null): ByteArray {
         if (!live) {
+            if (!destroyConfirmed && !destroy()) {
+                throw LetheException.StorageError(
+                    "key destruction could not be confirmed; retry cleanup before treating the slot as destroyed"
+                )
+            }
             throw LetheException.AccessError(ACCESS_DENIED)
         }
         val now = nowOverride ?: clock()
@@ -110,7 +116,8 @@ class KeySlot(
      */
     @Synchronized
     fun destroyIfConsumed(nowOverride: Long? = null): Boolean {
-        if (!live) return true
+        if (destroyConfirmed) return true
+        if (!live) return destroy()
         val now = nowOverride ?: clock()
         val expired = expiresAt != null && now > expiresAt
         return if (views >= maxViews || expired) destroy() else true
@@ -124,12 +131,14 @@ class KeySlot(
      */
     @Synchronized
     fun destroy(): Boolean {
+        if (destroyConfirmed) return true
         if (keyBytes.isNotEmpty()) {
             wipe(keyBytes)
             keyBytes = ByteArray(0)
         }
         return try {
             onDestroy()
+            destroyConfirmed = true
             true
         } catch (_: Exception) {
             false

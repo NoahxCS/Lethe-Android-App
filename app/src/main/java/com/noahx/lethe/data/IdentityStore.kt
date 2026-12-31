@@ -65,7 +65,16 @@ class IdentityStore(
 
     @Synchronized
     fun loadOrCreate(): DeviceIdentity {
-        if (!prefs.contains(KEY_MODE)) return createFresh()
+        if (!prefs.contains(KEY_MODE)) {
+            val partial = prefs.contains(KEY_PUB) || prefs.contains(KEY_UID) ||
+                prefs.contains(KEY_CREATED) || prefs.contains(KEY_WRAPPED)
+            if (partial) {
+                throw LetheException.IdentityError(
+                    "Partial device-identity metadata exists without a key mode. Nothing was rotated; use Reset identity & ring to replace it explicitly."
+                )
+            }
+            return createFresh()
+        }
         val existing = try {
             loadExisting()
         } catch (e: Exception) {
@@ -86,7 +95,7 @@ class IdentityStore(
         val deletedWrap = KeystoreCrypto.deleteKey(ALIAS_WRAP)
         if (!deletedEd || !deletedWrap) {
             throw LetheException.IdentityError(
-                "Could not confirm deletion of the old AndroidKeyStore identity keys; rotation aborted and the old identity was left in place."
+                "Could not confirm deletion of the old AndroidKeyStore identity keys. A partial deletion may have occurred; no new identity was created. Retry the reset (or retry load if the old key is still present)."
             )
         }
         val committed = prefs.edit()

@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.noahx.lethe.core.Crypto
 import com.noahx.lethe.core.LetheException
 import com.noahx.lethe.core.Policy
+import com.noahx.lethe.core.SignedEnvelope
 import com.noahx.lethe.core.SoftwareIdentity
 import com.noahx.lethe.data.CreatePackageInput
 import com.noahx.lethe.data.KeystoreCrypto
@@ -279,6 +280,35 @@ class VaultIntegrationTest {
             val failure = assertThrows(LetheException.PolicyError::class.java) { vault.viewPackage(id) }
             assertTrue(failure.message?.contains("signed integrity hash") == true)
             assertTrue(KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
+        } finally {
+            vault.deletePackage(id)
+            source.delete()
+        }
+    }
+
+    @Test
+    fun validlySignedNonPeerExpiredEnvelopeCannotDestroyTheSlot() {
+        val vault = VaultStore(context, SealedKeySlotStore(context))
+        val id = UUID.randomUUID().toString()
+        val (source, _) = create(vault, id, maxViews = 1, plaintext = "non-peer expired envelope")
+        try {
+            val meta = vault.readMeta(id)
+            val attacker = SoftwareIdentity.generate()
+            val forged = SignedEnvelope.sealFromManifest(
+                filename = "forged-expired.enc",
+                policy = Policy(maxViews = 1, expiresAt = now - 60, recipient = "bravo", note = "forged by a non-peer"),
+                manifestHex = meta.manifestHex,
+                sender = attacker
+            )
+            File(context.noBackupFilesDir, "packages/$id/envelope.json").writeText(forged.toPrettyJson())
+            assertTrue(KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
+
+            val failure = assertThrows(LetheException.PolicyError::class.java) { vault.viewPackage(id) }
+            assertTrue(failure.message?.contains("authenticated handshake peer") == true)
+            assertTrue("a validly signed non-peer envelope must not trigger expiry cleanup", KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
+            val summary = vault.listPackages().first { it.meta.id == id }
+            assertEquals(PackageStatus.TAMPERED, summary.status)
+            assertEquals(SlotState.AVAILABLE, summary.slot?.state)
         } finally {
             vault.deletePackage(id)
             source.delete()

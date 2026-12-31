@@ -132,7 +132,7 @@ fun DeviceScreen(ui: LetheUiState, viewModel: LetheViewModel) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (identity.keyMode == KeyMode.KEYSTORE_ED25519) {
-                        "The private key was generated inside AndroidKeyStore and is non-exportable. The app signs Tap1, Tap2 (when it is the responder) and the PCCP envelope through Keystore; it never sees the private bytes. Verification uses the raw 32-byte public key with BouncyCastle."
+                        "The private key was generated inside AndroidKeyStore and is non-exportable. In the current single-phone ceremony this device signs Tap1 and the PCCP envelope through Keystore; Tap2 signing is implemented for a responder role in the future two-device flow, and the app never sees the private bytes. Verification uses the raw 32-byte public key with BouncyCastle."
                     } else {
                         "This device did not pass the AndroidKeyStore Ed25519 probe, so the fallback is a 32-byte software Ed25519 seed wrapped under a non-exportable Keystore AES-256-GCM key. Signing unwraps the seed into app memory for the duration of one signature and then wipes it. This is not hardware-backed signing."
                     },

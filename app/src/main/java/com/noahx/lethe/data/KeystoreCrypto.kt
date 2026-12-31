@@ -29,12 +29,14 @@ object KeystoreCrypto {
 
     @Synchronized
     fun ensureAesKey(alias: String): SecretKey {
-        val existing = try {
-            keyStore().getKey(alias, null)
-        } catch (_: Exception) {
-            null
+        // Strict existence check first: a transient getKey failure must never
+        // be mistaken for "absent" and silently replaced by a new wrapping key.
+        if (containsKeyStrict(alias)) {
+            val existing = keyStore().getKey(alias, null)
+                ?: throw IllegalStateException("Keystore alias '$alias' exists but getKey returned null")
+            return existing as? SecretKey
+                ?: throw IllegalStateException("Keystore alias '$alias' exists but is not an AES SecretKey")
         }
-        if (existing is SecretKey) return existing
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
             alias,
@@ -50,13 +52,6 @@ object KeystoreCrypto {
 
     /** Strict existence check: Keystore errors propagate instead of looking like "absent". */
     fun containsKeyStrict(alias: String): Boolean = keyStore().containsAlias(alias)
-
-    /** Convenience for non-security display/test callers; never use this as proof of deletion. */
-    fun hasKey(alias: String): Boolean = try {
-        containsKeyStrict(alias)
-    } catch (_: Exception) {
-        false
-    }
 
     /**
      * Delete an alias and CONFIRM it is gone. Returns true only after a strict

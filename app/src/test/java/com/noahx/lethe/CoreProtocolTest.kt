@@ -3,7 +3,11 @@ package com.noahx.lethe
 import com.noahx.lethe.selftest.ProtocolAttackBattery
 import com.noahx.lethe.selftest.ProtocolSelfTest
 import com.noahx.lethe.selftest.ReferenceVectorChecks
+import com.noahx.lethe.core.KeySlot
+import com.noahx.lethe.core.LetheException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -43,5 +47,36 @@ class CoreProtocolTest {
         assertEquals("all ${suite.total} cross-language vector checks must pass", suite.total, suite.passed)
         assertEquals(0, suite.failed)
     }
-}
 
+    @Test
+    fun failedSlotDestructionIsNotReportedAsConfirmed() {
+        var failDestruction = true
+        var onDestroyCalls = 0
+        val slot = KeySlot(
+            created = 1L,
+            maxViews = 1L,
+            expiresAt = null,
+            key = ByteArray(32) { 7 },
+            persist = {},
+            onDestroy = {
+                onDestroyCalls += 1
+                if (failDestruction) throw IllegalStateException("simulated Keystore deletion failure")
+            }
+        )
+        assertEquals(32, slot.tryView(nowOverride = 10L).size)
+        val failure = assertThrows(LetheException.StorageError::class.java) {
+            slot.tryView(nowOverride = 10L)
+        }
+        assertTrue(failure.message?.contains("could not be confirmed") == true)
+        assertFalse(
+            "a failed host destruction must not be reported as confirmed",
+            slot.destroyIfConsumed(nowOverride = 10L)
+        )
+        failDestruction = false
+        assertTrue(
+            "retrying after the host recovers must confirm destruction",
+            slot.destroyIfConsumed(nowOverride = 10L)
+        )
+        assertTrue(onDestroyCalls >= 3)
+    }
+}

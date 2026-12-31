@@ -113,7 +113,7 @@ fun HomeScreen(
                     Column {
                         SectionLabel("The protocol")
                         Spacer(Modifier.height(4.dp))
-                        Text("Nine phases, one view", style = MaterialTheme.typography.headlineSmall, color = LetheText)
+                        Text("Nine phases, one policy", style = MaterialTheme.typography.headlineSmall, color = LetheText)
                     }
                     Text("2 taps · 1 key", style = MaterialTheme.typography.labelMedium, color = LetheMuted)
                 }
@@ -274,7 +274,7 @@ private fun HeroCard(onStartCeremony: () -> Unit, onOpenVault: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusChip("2 taps", LetheTeal)
             StatusChip("64 KiB GCM frames", LetheBlue)
-            StatusChip("One view, then ash", LetheAmber)
+            StatusChip("Final view, then ash", LetheAmber)
         }
     }
 }

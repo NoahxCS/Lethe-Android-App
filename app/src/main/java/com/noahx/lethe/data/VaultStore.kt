@@ -269,7 +269,9 @@ class VaultStore(
         } catch (e: Exception) {
             verifyDir?.deleteRecursively()
             // Cleanup must not mask the original failure if Keystore is also unhappy.
-            runCatching { slotStore.deleteSlot(input.packageId) }
+            runCatching { slotStore.deleteSlot(input.packageId) }.onFailure {
+                log("ERROR", "Package creation failed and slot cleanup could not be confirmed; an orphan wrapped slot/alias may remain for ${input.packageId}: ${it.message}")
+            }
             dir.deleteRecursively()
             throw if (e is LetheException) e else LetheException.StorageError("could not seal package: ${e.message}", e)
         }
@@ -421,6 +423,22 @@ class VaultStore(
             throw LetheException.PolicyError("envelope signature invalid -- policy tampered")
         }
 
+        // Bind the envelope's self-asserted sender_pub to the handshake-peer
+        // record and check the signed hash BEFORE any destructive cleanup. A
+        // validly signed envelope from a non-peer key must not be able to
+        // trigger slot/key deletion.
+        val peerKey = try {
+            meta.senderDevicePubHex.hexToBytes()
+        } catch (_: Exception) {
+            throw LetheException.PolicyError("package sender key is malformed")
+        }
+        if (!envelope.senderPub.contentEquals(peerKey)) {
+            throw LetheException.PolicyError("envelope sender is not the authenticated handshake peer")
+        }
+        if (!envelope.checkIntegrityHash(meta.manifestHex)) {
+            throw LetheException.PolicyError("signed integrity hash does not match the package manifest")
+        }
+
         // Expired *signed* policy: attempt to destroy the key slot even if the
         // caller never listed the vault first. No key is released; enforcePolicy
         // below still throws the policy error. Record destruction only when the
@@ -443,22 +461,7 @@ class VaultStore(
         // 1. Signed envelope gate (signature, expiry, recipient, view-limit sanity).
         enforcePolicy(envelope, viewer, now)
 
-        // 2. Bind the envelope's self-asserted sender_pub to the handshake peer.
-        val peerKey = try {
-            meta.senderDevicePubHex.hexToBytes()
-        } catch (_: Exception) {
-            throw LetheException.PolicyError("package sender key is malformed")
-        }
-        if (!envelope.senderPub.contentEquals(peerKey)) {
-            throw LetheException.PolicyError("envelope sender is not the authenticated handshake peer")
-        }
-
-        // 3. Signed integrity hash must match the sealed payload manifest.
-        if (!envelope.checkIntegrityHash(meta.manifestHex)) {
-            throw LetheException.PolicyError("signed integrity hash does not match the package manifest")
-        }
-
-        // 4. Load the authoritative slot and consume a view before releasing a key.
+        // 2. Load the authoritative slot and consume a view before releasing a key.
         val slot = try {
             slotStore.loadSlot(packageId, clock = { now })
         } catch (e: LetheException.AccessError) {
@@ -548,7 +551,7 @@ class VaultStore(
         if (!idPattern.matches(packageId)) return
         slotStore.deleteSlot(packageId)
         dirFor(packageId).deleteRecursively()
-        File(openedRoot, packageId).deleteRecursively()
+        clearOpenedCache()
         log("INFO", "Package $packageId deleted (ciphertext, envelope, slot and cache copies removed)")
     }
 
@@ -560,7 +563,7 @@ class VaultStore(
             }
             dir.deleteRecursively()
         }
-        openedRoot.deleteRecursively()
+        clearOpenedCache()
         log("WARN", "Vault cleared: all packages, wrapped slots and opened-file cache copies removed")
     }
 
