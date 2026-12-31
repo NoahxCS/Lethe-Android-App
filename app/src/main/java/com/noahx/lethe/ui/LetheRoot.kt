@@ -72,6 +72,7 @@ private const val ROUTE_VAULT = "vault"
 private const val ROUTE_DEVICE = "device"
 private const val ROUTE_DEV = "dev"
 private const val ROUTE_CEREMONY = "ceremony"
+private const val ROUTE_TRANSFER = "transfer"
 private const val ROUTE_PACKAGE = "package"
 private const val ROUTE_SETTINGS = "settings"
 
@@ -110,7 +111,7 @@ fun LetheRoot(viewModel: LetheViewModel = viewModel()) {
     BackHandler(enabled = route != ROUTE_HOME) {
         route = when (route) {
             ROUTE_PACKAGE -> ROUTE_VAULT
-            ROUTE_CEREMONY, ROUTE_SETTINGS -> ROUTE_HOME
+            ROUTE_CEREMONY, ROUTE_TRANSFER, ROUTE_SETTINGS -> ROUTE_HOME
             else -> ROUTE_HOME
         }
     }
@@ -131,19 +132,21 @@ fun LetheRoot(viewModel: LetheViewModel = viewModel()) {
                     ROUTE_DEVICE -> "Device & ring"
                     ROUTE_DEV -> "Developer"
                     ROUTE_CEREMONY -> "The ceremony"
+                    ROUTE_TRANSFER -> "Two-phone transfer"
                     ROUTE_PACKAGE -> "Package"
                     ROUTE_SETTINGS -> "Settings"
                     else -> ""
                 }
                 val subtitle = when (route) {
                     ROUTE_CEREMONY -> "Nine phases · real cryptography"
+                    ROUTE_TRANSFER -> "Real ring pin · real peer link"
                     ROUTE_PACKAGE -> ui.packages.firstOrNull { it.meta.id == packageId }?.meta?.displayName
                     ROUTE_SETTINGS -> "About this proof"
                     ROUTE_VAULT -> "Ciphertext, policy, wrapped slots"
                     ROUTE_DEVICE -> "Keystore identity · NTAG215 ring"
                     else -> null
                 }
-                val nested = route == ROUTE_CEREMONY || route == ROUTE_PACKAGE || route == ROUTE_SETTINGS
+                val nested = route == ROUTE_CEREMONY || route == ROUTE_TRANSFER || route == ROUTE_PACKAGE || route == ROUTE_SETTINGS
                 Scaffold(
                     containerColor = LetheBg,
                     topBar = {
@@ -187,6 +190,7 @@ fun LetheRoot(viewModel: LetheViewModel = viewModel()) {
                         when (route) {
                             ROUTE_HOME -> HomeScreen(
                                 ui = ui,
+                                onStartTransfer = { route = ROUTE_TRANSFER },
                                 onStartCeremony = { route = ROUTE_CEREMONY },
                                 onOpenVault = { route = ROUTE_VAULT },
                                 onOpenPackage = { id ->
@@ -199,6 +203,14 @@ fun LetheRoot(viewModel: LetheViewModel = viewModel()) {
                                 ui = ui,
                                 viewModel = viewModel,
                                 onOpenVault = { route = ROUTE_VAULT }
+                            )
+                            ROUTE_TRANSFER -> TransferScreen(
+                                ui = ui,
+                                viewModel = viewModel,
+                                onOpenPackage = { id ->
+                                    packageId = id
+                                    route = ROUTE_PACKAGE
+                                }
                             )
                             ROUTE_VAULT -> VaultScreen(
                                 ui = ui,

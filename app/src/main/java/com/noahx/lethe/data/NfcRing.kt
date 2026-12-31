@@ -17,7 +17,9 @@ import java.io.IOException
  * The ring is written as one NDEF MIME record (application/vnd.lethe.ring)
  * whose payload is exactly Ring.pack() (128 bytes). Dynamic Tap1/Tap2
  * transcripts are larger than NTAG215 user memory and are not stored on the
- * ring; this app's ceremony carries them over an in-process logical field.
+ * ring; the two-phone flow pins the peer's read ring image and carries taps
+ * over a real untrusted peer link. The single-phone demo still uses an
+ * in-process logical field.
  *
  * Reading is strict: exactly one MIME record, correct type, 128-byte payload,
  * issuer signature verified under the POC issuer public key. The tag UID and

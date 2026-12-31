@@ -10,6 +10,27 @@ import com.noahx.lethe.core.FileTransfer
 import com.noahx.lethe.core.LetheException
 import com.noahx.lethe.core.Transfer
 import com.noahx.lethe.core.wipe
+import com.noahx.lethe.core.Ring
+import com.noahx.lethe.core.Policy
+import com.noahx.lethe.core.toHex
+import com.noahx.lethe.core.base64ToBytes
+import com.noahx.lethe.core.hexToBytes
+import com.noahx.lethe.link.FrameChannel
+import com.noahx.lethe.link.PeerLink
+import com.noahx.lethe.link.RealSession
+import com.noahx.lethe.link.ReceivedPackage
+import com.noahx.lethe.link.SenderConfig
+import com.noahx.lethe.link.SessionIdentity
+import com.noahx.lethe.link.WifiDirectManager
+import com.noahx.lethe.link.FrameType
+import com.noahx.lethe.data.PocIssuer
+import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pInfo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
 import com.noahx.lethe.domain.CeremonyOptions
 import com.noahx.lethe.domain.CeremonyRunner
 import com.noahx.lethe.selftest.ProtocolAttackBattery
@@ -36,8 +57,29 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
     private val _ui = MutableStateFlow(LetheUiState())
     val ui: StateFlow<LetheUiState> = _ui.asStateFlow()
 
+    // ------------------------------------------------------- two-phone link
+    private var p2p: WifiDirectManager? = null
+    private var serverSocket: ServerSocket? = null
+    private var activeChannel: FrameChannel? = null
+    private var transferJob: Job? = null
+    private var pendingSendSource: CeremonySource? = null
+    private var pendingSendDisplayName: String? = null
+    private var pendingReceived: ReceivedPackage? = null
+    private var receiveWorkDir: File? = null
+    private var groupHandled: Boolean = false
+    private var p2pWantsHost: Boolean = false
+    private var pendingPackageId: String? = null
+    private var transferMaxViews: Int = 1
+    private var transferExpirySeconds: Long? = null
+    private var transferNote: String = "One view, then the key is erased."
+
     init {
         refreshAll()
+    }
+
+    override fun onCleared() {
+        cleanupTransferResources()
+        super.onCleared()
     }
 
     // ------------------------------------------------------------ bootstrap
@@ -587,6 +629,597 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         wipe(block)
+    }
+
+    // ============================================================ two-phone
+    fun setTransferRole(role: LinkRole) {
+        if (_ui.value.transfer.running) return
+        _ui.update { it.copy(transfer = it.transfer.copy(role = role, sentSummary = null, received = null)) }
+    }
+
+    fun setTransferMode(mode: LinkMode) {
+        if (_ui.value.transfer.running) return
+        _ui.update { it.copy(transfer = it.transfer.copy(mode = mode, p2pError = null)) }
+    }
+
+    fun setHostAddress(text: String) {
+        _ui.update { it.copy(transfer = it.transfer.copy(hostAddress = text.trim().take(120))) }
+    }
+
+    fun setPort(text: String) {
+        _ui.update { it.copy(transfer = it.transfer.copy(port = text.filter { c -> c.isDigit() }.take(5))) }
+    }
+
+    fun setTransferSource(source: CeremonySource) {
+        pendingSendSource = source
+    }
+
+    fun setTransferPolicy(maxViews: Int, expirySeconds: Long?, note: String) {
+        transferMaxViews = maxViews.coerceIn(1, 100)
+        transferExpirySeconds = expirySeconds?.let { it.coerceIn(1L, 86_400L * 30) }
+        transferNote = note.trim().take(120)
+    }
+
+    /** Pin the peer's physical ring as the expected identity for this session. */
+    fun pinPeerRing(ring: Ring) {
+        try {
+            if (!ring.verify(PocIssuer.publicKey)) {
+                throw com.noahx.lethe.core.LetheException.RingError("ring issuer seal invalid — not a LETHE POC ring")
+            }
+            val own = _ui.value.identity
+            if (own != null && ring.devicePub.contentEquals(own.publicKey)) {
+                throw com.noahx.lethe.core.LetheException.RingError("that is this phone's ring — read the OTHER phone's ring")
+            }
+            _ui.update {
+                it.copy(
+                    transfer = it.transfer.copy(
+                        peerRing = ring,
+                        message = "Peer ring pinned: owner ${ring.ownerId.toHex().take(16)}… · device key ${ring.devicePub.toHex().take(12)}…",
+                        error = null
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            notify(e.message ?: "Could not pin peer ring", true)
+        }
+    }
+
+    /** Emulator/no-NFC fallback: paste the 128-byte ring image as hex or base64. */
+    fun pinPeerRingText(text: String) {
+        try {
+            val normalized = text.trim().replace(Regex("\\s+"), "")
+            if (normalized.isEmpty()) throw IllegalArgumentException("Paste the other phone's ring image first")
+            val bytes = if (normalized.matches(Regex("[0-9a-fA-F]+"))) {
+                normalized.hexToBytes()
+            } else {
+                try {
+                    android.util.Base64.decode(normalized, android.util.Base64.DEFAULT)
+                } catch (_: Exception) {
+                    android.util.Base64.decode(normalized, android.util.Base64.URL_SAFE)
+                }
+            }
+            pinPeerRing(Ring.unpack(bytes))
+        } catch (e: Exception) {
+            notify(e.message ?: "Ring image is not valid hex/base64", true)
+        }
+    }
+
+    private fun isTransferBusy(): Boolean {
+        if (_ui.value.transfer.running) {
+            notify("A transfer is already running", true)
+            return true
+        }
+        if (pendingReceived != null) {
+            notify("Accept or discard the received package first", true)
+            return true
+        }
+        return false
+    }
+
+    private fun requirePinnedPeer(): Ring? {
+        val ring = _ui.value.transfer.peerRing
+        if (ring == null) notify("Tap or paste the other phone's ring first", true)
+        return ring
+    }
+
+    private fun resetLinkUi(role: LinkRole, mode: LinkMode, stage: TransferStage, message: String) {
+        _ui.update { state ->
+            val old = state.transfer
+            state.copy(
+                transfer = TransferUi(
+                    mode = mode,
+                    role = role,
+                    stage = stage,
+                    running = true,
+                    message = message,
+                    progress = message,
+                    peerRing = old.peerRing,
+                    hostAddress = old.hostAddress,
+                    port = old.port
+                )
+            )
+        }
+    }
+
+    fun startManualHost() {
+        if (isTransferBusy() || requirePinnedPeer() == null) return
+        val role = _ui.value.transfer.role
+        val port = _ui.value.transfer.port.toIntOrNull()?.takeIf { it in 1024..65535 } ?: PeerLink.DEFAULT_PORT
+        cleanupTransferResources()
+        resetLinkUi(role, LinkMode.MANUAL_IP, TransferStage.WAITING, "Listening on port $port — waiting for the other phone…")
+        transferJob = viewModelScope.launch {
+            try {
+                val ips = withContext(Dispatchers.IO) { PeerLink.localAddresses(app) }
+                val all = (listOfNotNull(ips.wifiIp) + ips.others).distinct()
+                _ui.update {
+                    it.copy(
+                        transfer = it.transfer.copy(
+                            localIps = all,
+                            message = "Listening on port $port. Other phone: enter this phone's Wi-Fi IP and port $port."
+                        )
+                    )
+                }
+                val server = withContext(Dispatchers.IO) { PeerLink.openServer(port) }
+                serverSocket = server
+                val channel = withContext(Dispatchers.IO) { PeerLink.accept(server) }
+                activeChannel = channel
+                runTransferSession(channel)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failTransfer(e)
+            }
+        }
+    }
+
+    fun joinManual() {
+        if (isTransferBusy() || requirePinnedPeer() == null) return
+        val role = _ui.value.transfer.role
+        val host = _ui.value.transfer.hostAddress.trim()
+        val port = _ui.value.transfer.port.toIntOrNull()?.takeIf { it in 1024..65535 } ?: PeerLink.DEFAULT_PORT
+        if (host.isEmpty()) {
+            notify("Enter the host phone's Wi-Fi IP address", true)
+            return
+        }
+        cleanupTransferResources()
+        resetLinkUi(role, LinkMode.MANUAL_IP, TransferStage.CONNECTING, "Connecting to $host:$port…")
+        transferJob = viewModelScope.launch {
+            try {
+                val channel = withContext(Dispatchers.IO) { PeerLink.connect(host, port) }
+                activeChannel = channel
+                runTransferSession(channel)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failTransfer(e)
+            }
+        }
+    }
+
+    private fun ensureP2p(): WifiDirectManager {
+        var manager = p2p
+        if (manager == null) {
+            manager = WifiDirectManager(app)
+            manager.listener = object : WifiDirectManager.Listener {
+                override fun onStateChanged(enabled: Boolean, reason: String?) {
+                    if (!enabled) {
+                        val message = reason ?: "Wi-Fi Direct is disabled"
+                        if (_ui.value.transfer.running && _ui.value.transfer.mode == LinkMode.WIFI_DIRECT) {
+                            failTransferMessage(message)
+                        } else {
+                            _ui.update { it.copy(transfer = it.transfer.copy(p2pError = message)) }
+                        }
+                    }
+                }
+
+                override fun onPeersChanged(peers: List<WifiP2pDevice>) {
+                    _ui.update { it.copy(transfer = it.transfer.copy(peers = peers)) }
+                }
+
+                override fun onGroupInfo(info: WifiP2pInfo?) {
+                    if (info == null || !info.groupFormed) return
+                    val owner = info.isGroupOwner
+                    _ui.update {
+                        it.copy(
+                            transfer = it.transfer.copy(
+                                isGroupOwner = owner,
+                                groupOwnerAddress = info.groupOwnerAddress?.hostAddress
+                            )
+                        )
+                    }
+                    if (groupHandled || !_ui.value.transfer.running) return
+                    groupHandled = true
+                    startP2pSocket(owner, info.groupOwnerAddress?.hostAddress)
+                }
+
+                override fun onError(message: String) {
+                    if (_ui.value.transfer.running) failTransferMessage(message)
+                }
+            }
+            p2p = manager
+        }
+        manager.start()
+        return manager
+    }
+
+    private fun p2pPreflight(): WifiDirectManager? {
+        val manager = ensureP2p()
+        if (!manager.isSupported()) {
+            failTransferMessage("Wi-Fi Direct is not supported on this phone — use Manual IP / hotspot")
+            return null
+        }
+        val permission = manager.requiredRuntimePermission()
+        if (permission != null && app.checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            failTransferMessage("Permission required for Wi-Fi Direct: $permission")
+            return null
+        }
+        if (!manager.isWifiEnabled()) {
+            failTransferMessage("Wi-Fi is off — turn it on, or use Manual IP / hotspot")
+            return null
+        }
+        if (!manager.isLocationEnabled()) {
+            failTransferMessage("Location services must be on for Wi-Fi Direct peer discovery — enable Location or use Manual IP / hotspot")
+            return null
+        }
+        return manager
+    }
+
+    private fun startP2pSocket(isOwner: Boolean, ownerAddress: String?) {
+        val port = PeerLink.DEFAULT_PORT
+        transferJob = viewModelScope.launch {
+            try {
+                _ui.update {
+                    it.copy(
+                        transfer = it.transfer.copy(
+                            stage = TransferStage.CONNECTING,
+                            running = true,
+                            message = if (isOwner) "Wi-Fi Direct group ready at ${ownerAddress ?: "192.168.49.1"} — waiting for the joiner…"
+                            else "Wi-Fi Direct group joined (owner ${ownerAddress ?: "?"}) — connecting…"
+                        )
+                    )
+                }
+                val channel = withContext(Dispatchers.IO) {
+                    if (isOwner) {
+                        val server = PeerLink.openServer(port)
+                        serverSocket = server
+                        PeerLink.accept(server)
+                    } else {
+                        PeerLink.connect(ownerAddress ?: "192.168.49.1", port)
+                    }
+                }
+                activeChannel = channel
+                runTransferSession(channel)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failTransfer(e)
+            }
+        }
+    }
+
+    /** Host: create a Wi-Fi Direct group and wait for the joiner's TCP connection. */
+    fun startWifiHost() {
+        if (isTransferBusy() || requirePinnedPeer() == null) return
+        val role = _ui.value.transfer.role
+        cleanupTransferResources()
+        resetLinkUi(role, LinkMode.WIFI_DIRECT, TransferStage.WAITING, "Creating a Wi-Fi Direct group…")
+        val manager = p2pPreflight() ?: return
+        p2pWantsHost = true
+        groupHandled = false
+        manager.createGroup()
+    }
+
+    /** Joiner: discover Wi-Fi Direct peers (the host phone should already be hosting). */
+    fun discoverWifiPeers() {
+        if (_ui.value.transfer.running) {
+            // Re-discovery while the joiner is waiting is allowed.
+            val manager = p2pPreflight() ?: return
+            manager.discoverPeers()
+            manager.requestPeers()
+            return
+        }
+        if (requirePinnedPeer() == null) return
+        val role = _ui.value.transfer.role
+        cleanupTransferResources()
+        resetLinkUi(role, LinkMode.WIFI_DIRECT, TransferStage.WAITING, "Searching for the host phone…")
+        val manager = p2pPreflight() ?: return
+        p2pWantsHost = false
+        groupHandled = false
+        manager.discoverPeers()
+        manager.requestPeers()
+    }
+
+    /** Joiner: connect to the selected host device; ownership is read from WifiP2pInfo. */
+    fun connectWifiPeer(deviceAddress: String) {
+        if (!_ui.value.transfer.running) {
+            notify("Start discovery first", true)
+            return
+        }
+        val manager = p2pPreflight() ?: return
+        groupHandled = false
+        _ui.update {
+            it.copy(transfer = it.transfer.copy(stage = TransferStage.CONNECTING, message = "Negotiating a Wi-Fi Direct group with the host…", progress = "Connecting…"))
+        }
+        manager.connect(deviceAddress)
+    }
+
+    private suspend fun runTransferSession(channel: FrameChannel) {
+        val transfer = _ui.value.transfer
+        val deviceState = withContext(Dispatchers.IO) { container.device() }
+        val identity = SessionIdentity(
+            name = deviceState.identity.name,
+            signer = deviceState.identity,
+            ring = deviceState.ring,
+            issuerPub = PocIssuer.publicKey
+        )
+        val dev = container.devSettings
+        val trust = if (dev.developerMode) dev.trustScore else 1.0
+        val session = RealSession(
+            identity = identity,
+            log = { level, message ->
+                // Called on the IO worker; the logger is safe to use there.
+                runCatching { container.devLog.add(level, "link", message) }
+            },
+            onProgress = { progress ->
+                val stage = if (
+                    progress.contains("flight", true) || progress.contains("ciphertext", true) ||
+                    progress.contains("Sealing", true)
+                ) TransferStage.TRANSFERRING else TransferStage.HANDSHAKING
+                _ui.update {
+                    it.copy(transfer = it.transfer.copy(stage = stage, progress = progress, message = progress, error = null))
+                }
+            },
+            replaySnapshot = container.replayStore.load(),
+            onReplayMemory = { nonces -> runCatching { container.replayStore.save(nonces) } }
+        )
+        try {
+            when (transfer.role) {
+                LinkRole.SEND -> {
+                    val source = pendingSendSource ?: CeremonySource.Sample
+                    val prepared = withContext(Dispatchers.IO) {
+                        prepareStaging(source, CeremonySetup(), transferMaxViews, transferNote)
+                    }
+                    try {
+                        val policy = Policy(
+                            maxViews = transferMaxViews,
+                            expiresAt = transferExpirySeconds?.let { System.currentTimeMillis() / 1000L + it },
+                            recipient = "@peer",
+                            destruction = "cryptographic_erasure",
+                            note = transferNote
+                        )
+                        val received = withContext(Dispatchers.IO) {
+                            session.runSender(
+                                channel,
+                                SenderConfig(
+                                    sourceFile = prepared.file,
+                                    displayName = prepared.displayName,
+                                    mimeType = prepared.mimeType,
+                                    originalSize = prepared.size,
+                                    policy = policy,
+                                    expectedPeerRing = transfer.peerRing!!,
+                                    expectedPeerName = null,
+                                    trustScore = trust
+                                )
+                            )
+                        }
+                        _ui.update {
+                            it.copy(
+                                transfer = it.transfer.copy(
+                                    stage = TransferStage.DONE,
+                                    running = false,
+                                    peerName = received.peerName,
+                                    progress = "",
+                                    message = "Flight delivered to signed peer ${received.peerName}; the receiver's session-key receipt is authenticated. Vault acceptance is a separate receiver step and is not confirmed back to this phone. The receiver's own key is erased after its allowed views.",
+                                    sentSummary = SentSummary(
+                                        displayName = received.displayName,
+                                        ciphertextBytes = received.ciphertextSize,
+                                        originalBytes = received.originalSize,
+                                        chunkCount = received.chunkCount,
+                                        manifestHex = received.manifestHex,
+                                        receiverName = received.peerName,
+                                        maxViews = received.envelope.policy.maxViews,
+                                        recipient = received.envelope.policy.recipient,
+                                        transferMs = received.flightElapsedMs
+                                    )
+                                )
+                            )
+                        }
+                        notify("Flight delivered to ${received.peerName}; receiver must accept it into its vault")
+                    } finally {
+                        withContext(Dispatchers.IO) { prepared.dir.deleteRecursively() }
+                    }
+                }
+
+                LinkRole.RECEIVE -> {
+                    val workDir = File(app.cacheDir, "transfer-verify/${UUID.randomUUID()}").apply { mkdirs() }
+                    receiveWorkDir = workDir
+                    val received = withContext(Dispatchers.IO) {
+                        session.runReceiver(channel, transfer.peerRing!!, null, workDir)
+                    }
+                    val packageId = "rx-" + UUID.randomUUID().toString().take(18)
+                    pendingReceived = received
+                    pendingPackageId = packageId
+                    _ui.update {
+                        it.copy(
+                            transfer = it.transfer.copy(
+                                stage = TransferStage.AWAITING_ACCEPT,
+                                running = false,
+                                peerName = received.peerName,
+                                progress = "",
+                                message = "Received from signed peer ${received.peerName}. Envelope signature, ring pin, manifest and ciphertext hash were checked. GCM tags are verified only when you open the package. Accept it into this phone's vault to enforce the policy locally.",
+                                received = ReceivedUi(
+                                    packageId = packageId,
+                                    displayName = received.displayName,
+                                    mimeType = received.mimeType,
+                                    ciphertextBytes = received.ciphertextSize,
+                                    originalBytes = received.originalSize,
+                                    chunkCount = received.chunkCount,
+                                    manifestHex = received.manifestHex,
+                                    senderName = received.peerName,
+                                    senderDevicePubHex = received.peerDevicePub.toHex(),
+                                    maxViews = received.envelope.policy.maxViews,
+                                    recipient = received.envelope.policy.recipient,
+                                    expiresAt = received.envelope.policy.expiresAt,
+                                    note = received.envelope.policy.note,
+                                    transferMs = received.flightElapsedMs,
+                                    accepted = false
+                                )
+                            )
+                        )
+                    }
+                    notify("Flight received and integrity-checked — accept it into the vault")
+                }
+            }
+            reloadVaultAndLogs()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            receiveWorkDir?.deleteRecursively()
+            receiveWorkDir = null
+            failTransfer(e)
+        } finally {
+            PeerLink.closeQuietly(channel)
+            activeChannel = null
+            try {
+                serverSocket?.close()
+            } catch (_: Exception) {
+            }
+            serverSocket = null
+        }
+    }
+
+    /** Receiver: ingest the staged package into the local vault with a fresh wrapped KeySlot. */
+    fun acceptReceived() {
+        if (_ui.value.transfer.accepting || _ui.value.transfer.running) return
+        val received = pendingReceived ?: return
+        if (received.aesKey.size != 32) return
+        val packageId = pendingPackageId ?: return
+        val identity = _ui.value.identity ?: return
+        _ui.update {
+            it.copy(
+                transfer = it.transfer.copy(
+                    accepting = true,
+                    message = "Accepting into this phone's vault…",
+                    progress = "Creating a receiver-local wrapped KeySlot…"
+                )
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val meta = withContext(Dispatchers.IO) {
+                    container.vaultStore.ingestReceivedPackage(
+                        packageId = packageId,
+                        displayName = received.displayName,
+                        mimeType = received.mimeType,
+                        originalSize = received.originalSize,
+                        chunkCount = received.chunkCount,
+                        encryptedCiphertext = received.ciphertextFile
+                            ?: throw LetheException.TransferError("staged ciphertext is missing"),
+                        envelope = received.envelope,
+                        senderName = received.peerName,
+                        receiverName = identity.name,
+                        senderDevicePub = received.peerDevicePub,
+                        receiverDevicePub = identity.publicKey,
+                        sessionId = received.sessionId,
+                        manifestHex = received.manifestHex,
+                        aesKey = received.aesKey
+                    )
+                }
+                wipe(received.aesKey)
+                pendingReceived?.ciphertextFile?.delete()
+                pendingReceived?.ciphertextFile?.parentFile?.deleteRecursively()
+                receiveWorkDir?.deleteRecursively()
+                receiveWorkDir = null
+                pendingReceived = null
+                pendingPackageId = null
+                _ui.update {
+                    it.copy(
+                        transfer = it.transfer.copy(
+                            stage = TransferStage.DONE,
+                            running = false,
+                            accepting = false,
+                            progress = "",
+                            message = "Stored in this phone's vault as a normal package. Open it from the Vault to use a permitted view (${meta.maxViews} allowed).",
+                            received = it.transfer.received?.copy(packageId = meta.id, accepted = true)
+                        )
+                    )
+                }
+                reloadVaultAndLogs()
+                notify("Received package stored in the vault")
+            } catch (e: Exception) {
+                failTransfer(e)
+            }
+        }
+    }
+
+    fun cancelTransfer() {
+        if (_ui.value.transfer.accepting) {
+            notify("Accept is in progress; wait for it to finish", true)
+            return
+        }
+        cleanupTransferResources()
+        _ui.update { state ->
+            val old = state.transfer
+            state.copy(
+                transfer = TransferUi(
+                    mode = old.mode,
+                    role = old.role,
+                    peerRing = old.peerRing,
+                    hostAddress = old.hostAddress,
+                    port = old.port,
+                    message = "Transfer cancelled. Sockets were closed, the staged ciphertext was deleted and the pending receiver key was wiped."
+                )
+            )
+        }
+    }
+
+    private fun cleanupTransferResources() {
+        transferJob?.cancel()
+        transferJob = null
+        PeerLink.closeQuietly(activeChannel)
+        activeChannel = null
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {
+        }
+        serverSocket = null
+        pendingReceived?.aesKey?.let { wipe(it) }
+        pendingReceived?.ciphertextFile?.delete()
+        pendingReceived = null
+        receiveWorkDir?.deleteRecursively()
+        receiveWorkDir = null
+        pendingPackageId = null
+        groupHandled = false
+        try {
+            p2p?.removeGroup()
+            p2p?.stop()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun failTransfer(e: Throwable) {
+        failTransferMessage(e.message ?: e::class.java.simpleName)
+    }
+
+    private fun failTransferMessage(message: String) {
+        _ui.update {
+            it.copy(
+                transfer = it.transfer.copy(
+                    stage = TransferStage.FAILED,
+                    running = false,
+                    accepting = false,
+                    error = message,
+                    progress = "",
+                    message = "Transfer failed"
+                )
+            )
+        }
+        withContextLog("ERROR", "link", "Transfer failed: $message")
+        notify("Transfer failed: $message", true)
+    }
+
+    fun reportTransferSetupError(message: String) {
+        notify(message, true)
     }
 
     companion object {

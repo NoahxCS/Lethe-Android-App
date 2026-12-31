@@ -51,6 +51,7 @@ import com.noahx.lethe.ui.theme.LetheText
 @Composable
 fun HomeScreen(
     ui: LetheUiState,
+    onStartTransfer: () -> Unit,
     onStartCeremony: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenPackage: (String) -> Unit,
@@ -64,7 +65,7 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item(key = "hero") {
-            HeroCard(onStartCeremony = onStartCeremony, onOpenVault = onOpenVault)
+            HeroCard(onStartTransfer = onStartTransfer, onStartCeremony = onStartCeremony, onOpenVault = onOpenVault)
         }
 
         if (identity != null && ring != null) {
@@ -186,7 +187,7 @@ fun HomeScreen(
                 SectionLabel("Read this first")
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "A research prototype, not a product and not formally verified. The NFC field and flight are simulated in-process on this device; the cryptography, Android Keystore custody, signed policy and key erasure are real. Device compromise, relay/distance attacks, side channels and coercion are out of scope.",
+                    "A research prototype, not a product and not formally verified. The primary flow is now a real two-phone transfer: the other phone's NTAG215 ring is pinned over NFC and the signed taps and AES-256-GCM flight travel over a real Wi-Fi Direct or manual-IP TCP link. The single-phone ceremony remains a labelled demo in which the field and flight are simulated in-process. The POC issuer private key is embedded; the release is debug-signed. Device compromise, relay/distance attacks, side channels and coercion are out of scope.",
                     style = MaterialTheme.typography.bodySmall,
                     color = LetheMuted,
                     lineHeight = 19.sp
@@ -201,7 +202,7 @@ fun HomeScreen(
 
         item(key = "footer") {
             Text(
-                "LETHE · Wearable NFC-anchored offline file exchange\nProof-of-concept build 0.1.0-poc · Project_LETHE companion",
+                "LETHE · Wearable NFC-anchored offline file exchange\nProof-of-concept build 0.2.0-poc · Project_LETHE companion",
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 17.sp),
                 color = LetheMuted.copy(alpha = 0.8f)
             )
@@ -210,7 +211,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HeroCard(onStartCeremony: () -> Unit, onOpenVault: () -> Unit) {
+private fun HeroCard(onStartTransfer: () -> Unit, onStartCeremony: () -> Unit, onOpenVault: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -243,7 +244,7 @@ private fun HeroCard(onStartCeremony: () -> Unit, onOpenVault: () -> Unit) {
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "A wearable NFC ring attests who you are. The file travels separately, sealed under a key that is derived twice, sent never, and erased after the last permitted view.",
+                "Two phones, two rings. Each phone reads the other's ring, the signed taps and sealed file cross a real peer link, and the receiver's own key is erased after the last permitted view.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = LetheMuted,
                 modifier = Modifier.weight(1f)
@@ -253,13 +254,13 @@ private fun HeroCard(onStartCeremony: () -> Unit, onOpenVault: () -> Unit) {
         }
         Spacer(Modifier.height(18.dp))
         Button(
-            onClick = onStartCeremony,
+            onClick = onStartTransfer,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Run the nine-phase ceremony", style = MaterialTheme.typography.labelLarge)
+            Text("Send to the other phone", style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
@@ -269,6 +270,10 @@ private fun HeroCard(onStartCeremony: () -> Unit, onOpenVault: () -> Unit) {
             border = BorderStroke(1.dp, LetheOutline)
         ) {
             Text("Open the vault", color = LetheText)
+        }
+        Spacer(Modifier.height(2.dp))
+        TextButton(onClick = onStartCeremony, modifier = Modifier.fillMaxWidth()) {
+            Text("Single-phone demo (simulated field and flight)", color = LetheMuted)
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

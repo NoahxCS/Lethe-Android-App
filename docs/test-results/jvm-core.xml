@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.noahx.lethe.CoreProtocolTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-31T15:57:58" hostname="NOAH_PRO_7I" time="0.308">
+<testsuite name="com.noahx.lethe.CoreProtocolTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-31T17:49:26" hostname="NOAH_PRO_7I" time="0.306">
   <properties/>
-  <testcase name="selfTestFifteenInvariants" classname="com.noahx.lethe.CoreProtocolTest" time="0.249"/>
-  <testcase name="attackBatteryFifteenScenarios" classname="com.noahx.lethe.CoreProtocolTest" time="0.032"/>
-  <testcase name="pythonReferenceVectors" classname="com.noahx.lethe.CoreProtocolTest" time="0.025"/>
-  <testcase name="failedSlotDestructionIsNotReportedAsConfirmed" classname="com.noahx.lethe.CoreProtocolTest" time="0.001"/>
+  <testcase name="selfTestFifteenInvariants" classname="com.noahx.lethe.CoreProtocolTest" time="0.251"/>
+  <testcase name="attackBatteryFifteenScenarios" classname="com.noahx.lethe.CoreProtocolTest" time="0.031"/>
+  <testcase name="pythonReferenceVectors" classname="com.noahx.lethe.CoreProtocolTest" time="0.021"/>
+  <testcase name="failedSlotDestructionIsNotReportedAsConfirmed" classname="com.noahx.lethe.CoreProtocolTest" time="0.002"/>
   <system-out><![CDATA[[ok] 1. Phase 1 - identity sign/verify :: Ed25519 32 B public key, 64 B signature, sign/verify round-trip and tamper rejection
 [ok] 2. Phase 2 - ring provisioning + issuer + roundtrip :: 128 bytes of 504; issuer seal valid; pack/unpack stable; POC issuer keypair consistent
 [ok] 3. Phase 2 - stolen/cloned ring cannot authenticate :: Clone carries the genuine issuer seal but cannot produce a signature under the ring-bound device key

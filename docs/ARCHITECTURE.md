@@ -43,12 +43,13 @@ The app is a **single APK, single Android process, single primary Activity**, wi
 |---|---|---|
 | Protocol core | `core/LetheException.kt`, `Bytes.kt`, `PythonJson.kt`, `Crypto.kt`, `Ring.kt`, `Keys.kt`, `Tap.kt`, `JsonSupport.kt`, `Handshake.kt`, `Transfer.kt`, `Policy.kt`, `KeySlot.kt` | Pure protocol primitives, wire codecs and state machines. No Android imports (except `org.json`, which Android provides and the JVM test classpath supplies via `org.json:json`). |
 | Ceremony | `domain/CeremonyRunner.kt` | Runs phases 1–8 on the real core: Alpha = this device's Keystore identity + persistent ring; Bravo = fresh software identity + fresh POC-issuer ring; logical NFC field and flight. Returns `CeremonyOutcome` with per-phase `PhaseResult`s. Phase 9 is left pending until a view. |
+| Two-phone link | `link/FrameChannel.kt`, `link/PeerLink.kt`, `link/WifiDirectManager.kt`, `link/RealSession.kt` | Real framed TCP channel; Wi-Fi Direct host/joiner; manual-IP helper; sender/receiver session engine that pins the NFC-read peer ring, runs signed Tap1/Tap2 and streams the signed envelope + AES-GCM flight. Transport is untrusted; no TLS. |
 | Platform keys | `data/KeystoreEd25519.kt`, `data/KeystoreCrypto.kt`, `data/IdentityStore.kt` | Probe and use AndroidKeyStore Ed25519 on API 33+; AES-256-GCM wrapping key helpers; wrapped-software identity fallback; persisted device UUID/name and public key. |
 | Rings | `data/PocIssuer.kt`, `data/RingStore.kt`, `data/NfcRing.kt`, `ui/NfcScreen.kt` | POC demo issuer keypair, persisted 128-byte ring, NDEF MIME record strict read/write via reader mode. |
-| Vault + erasure | `data/SealedKeySlotStore.kt`, `data/VaultStore.kt` | Per-package storage; encrypted KeySlot blobs under per-package Keystore AES-GCM keys; policy and integrity binding; atomic view/open; expiry and crash reconciliation; delete; cache copy management. |
+| Vault + erasure | `data/SealedKeySlotStore.kt`, `data/VaultStore.kt` | Per-package storage; encrypted KeySlot blobs under per-package Keystore AES-GCM keys; policy and integrity binding; atomic view/open; expiry and crash reconciliation; delete; cache copy management; receiver-side ingestion with a fresh local wrapped slot. |
 | Other state | `data/DevSettings.kt`, `data/DevLog.kt`, `data/ReplayStore.kt` | Developer knobs, non-secret audit log, persisted sender-side replay snapshot. |
 | Self-tests | `selftest/TestSupport.kt`, `ProtocolSelfTest.kt`, `ProtocolAttackBattery.kt`, `ReferenceVectorChecks.kt` | Shared by JVM tests and Developer mode. Same code path, no duplicate test logic. |
-| UI | `ui/theme/`, `ui/Components.kt`, `ui/UiFormat.kt`, `ui/OpenOutcome.kt`, `HomeScreen.kt`, `CeremonyScreen.kt`, `VaultScreen.kt`, `DeviceScreen.kt`, `NfcScreen.kt`, `SettingsScreen.kt`, `DevScreen.kt`, `LetheRoot.kt` | Compose UI, navigation, formatting, cache-open helper, claim displays. |
+| UI | `ui/theme/`, `ui/Components.kt`, `ui/UiFormat.kt`, `ui/OpenOutcome.kt`, `HomeScreen.kt`, `TransferScreen.kt`, `CeremonyScreen.kt`, `VaultScreen.kt`, `DeviceScreen.kt`, `NfcScreen.kt`, `SettingsScreen.kt`, `DevScreen.kt`, `LetheRoot.kt` | Compose UI, navigation, formatting, cache-open helper, claim displays. |
 | Android entry | `LetheApp.kt`, `AppContainer.kt`, `MainActivity.kt`, `AndroidManifest.xml` | Application lifecycle, container, single Activity, manifest permissions/FileProvider. |
 
 ## 3. Ceremony data flow
@@ -74,6 +75,18 @@ sequenceDiagram
 ```
 
 `CeremonyRunner` records wall-clock durations at stage boundaries (`sealed`, `verified`, `slot`) and builds the phase cards. A failed Tap1 audit (for example AOTBC < 0.70 or clock skew > 60 s) returns a `CeremonyOutcome(success=false)` at phase 4; no Tap2, package or slot is created. Audit details go to `DevLog` without secrets.
+
+### Real two-phone transport (v0.2.0)
+
+`TransferScreen` (Home → Send to the other phone) drives the real flow. `LetheViewModel` holds the link state and runs blocking socket I/O off the main thread:
+
+1. **Out-of-band pin.** Each phone reads the other's NTAG215 ring (`NfcRing.read`) or, only on an emulator/no-NFC test path, parses a pasted ring image. `Ring.verify(PocIssuer.publicKey)` is checked, the phone's own ring is rejected, and the exact 128-byte ring is stored as `transfer.peerRing`.
+2. **Link.** Wi-Fi Direct: host `createGroup()`, joiner `discoverPeers()/requestPeers()/connect(groupOwnerIntent = 0)`. When `WifiP2pInfo.groupFormed` arrives, `LetheViewModel` uses `isGroupOwner` to decide server vs client, opens/accepts or connects on port 8988, then runs the session. Manual: host `ServerSocket` on `0.0.0.0:8988` and shows local Wi-Fi IPs; joiner connects to the entered host/port. Both paths use the same `SocketFrameChannel`.
+3. **Session.** `RealSession` exchanges HELLO/READY, the sender (Alpha) sends signed Tap1, the receiver (Bravo) requires `tap1.ring == pinned sender ring`, audits it and answers Tap2, the sender requires `tap2.ring == pinned receiver ring` and completes the handshake. Each side derives the same key. The sender seals a local temp copy, signs the PCCP envelope (`recipient = "@peer"` resolved to the READY receiver label), sends ENVELOPE, FLIGHT_META and raw GCM frames. The receiver checks envelope signature, `sender_pub == pinned sender ring device key`, recipient, signed hash = manifest, declared length and SHA-256 of the staged ciphertext. It never decrypts during receipt.
+4. **Accept.** `VaultStore.ingestReceivedPackage` moves the staged ciphertext into `packages/<id>/payload.enc`, writes the envelope/meta, and creates a fresh receiver-local AndroidKeyStore-wrapped KeySlot. The pending AES key is wiped after ingest. The normal `viewPackage` path then enforces policy and destroys the receiver's own key on the final permitted view.
+5. **Failure/cancel.** Any session error marks `FAILED`; `cancelTransfer` cancels the job, closes sockets/server, deletes the staged ciphertext, wipes the pending key and removes any Wi-Fi Direct group. Received packages awaiting acceptance are memory-only until accepted.
+
+The link is deliberately plain TCP: authenticity/confidentiality come from the LETHE tap signatures, signed envelope and AES-256-GCM, not from TLS or Wi-Fi Direct link encryption. Wi-Fi Direct ownership and device names are not identities; only the ring's device key is.
 
 ## 4. Vault and key lifecycle
 
@@ -159,7 +172,7 @@ AndroidKeyStore aliases:
 - `android:allowBackup="false"`, `fullBackupContent="false"`; secret/slot/package storage uses `noBackupFilesDir`.
 - Plaintext scratch/cache directories (`cache/opened`, `cache/stage`, `cache/lethe-verify`) are cleared in `AppContainer.init` (each process start), from Settings ("Clear decrypted cache copies"), on ring/identity reset, before a new view of the same package, on package delete, and when clearing the vault. A verification or staging copy can survive only if the process is killed mid-operation; the next start removes it.
 - FileProvider (`${applicationId}.fileprovider`) exposes only `cache/opened/` read access for opening a decrypted copy in another app. It does not expose package storage.
-- No network permission, no external storage permission, no location/camera permission. Only `android.permission.NFC` (normal permission) and `<uses-feature android:name="android.hardware.nfc" android:required="false"/>`.
+- No external storage or camera permission. v0.2.0 declares `INTERNET` (required for local TCP sockets; no internet service endpoint), `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE`, `ACCESS_NETWORK_STATE`, `NEARBY_WIFI_DEVICES` (`neverForLocation`), `ACCESS_FINE_LOCATION` (max SDK 32), and `NFC`; both NFC and Wi-Fi Direct hardware features are optional.
 
 ## 7. State, threading and failure handling
 
@@ -172,7 +185,7 @@ AndroidKeyStore aliases:
 
 ## 8. Navigation map
 
-`LetheRoot` keeps a simple `rememberSaveable` route (`home`, `ceremony`, `vault`, `package`, `device`, `dev`, `settings`). Bottom navigation: Home, Vault, Device, and Developer (only when enabled). Nested screens (Ceremony, Package, Settings) hide the bottom bar and show a back arrow. `BackHandler` and the top-bar back arrow follow the same route logic; NFC read/write is an in-place sub-screen of Device with its own `BackHandler`.
+`LetheRoot` keeps a simple `rememberSaveable` route (`home`, `transfer`, `ceremony`, `vault`, `package`, `device`, `dev`, `settings`). Home's primary action opens **Two-phone transfer**; the nine-phase single-phone demo is a secondary link on Home. Bottom navigation: Home, Vault, Device, and Developer (only when enabled). Nested screens (Transfer, Ceremony, Package, Settings) hide the bottom bar and show a back arrow. `BackHandler` and the top-bar back arrow follow the same route logic; NFC read/write is an in-place sub-screen of Device with its own `BackHandler` and is also presented from the transfer screen for the peer-ring read.
 
 The NFC screen enables `NfcAdapter.enableReaderMode` with `FLAG_READER_NFC_A` (no `SKIP_NDEF_CHECK`) while composed and disables it on dispose. `Ndef`/`NdefFormatable` I/O is done on `Dispatchers.IO`; only one tag operation runs at a time. With no NFC adapter (emulator), the ring action buttons are disabled and a note explains the physical requirement.
 
@@ -184,8 +197,8 @@ The NFC screen enables `NfcAdapter.enableReaderMode` with `FLAG_READER_NFC_A` (n
 - JUnit 4.13.2 + `org.json:json` for JVM tests; AndroidX Test Ext JUnit 1.2.1 + runner 1.6.2 for instrumentation tests.
 - Python harness: `cryptography` (50.0.2 used; upstream pin 46.0.7 also tested by the vectors teammate), stdlib only otherwise.
 
-No network client, analytics, advertising, Play Services or ML libraries are included.
+No network service client, analytics, advertising, Play Services or ML libraries are included. The app does use local TCP sockets for the two-phone link.
 
 ## 10. Extensibility seam
 
-The logical `TapField` is an interface (`put`, `take`, `flush`) with an in-memory implementation for the ceremony and tests. A future two-device implementation can provide a QR/NFC-field transport for `TapMessage` objects. The flight side already exposes byte-exact `Transfer` frames and `FileTransfer`; a Wi-Fi Direct / local hotspot channel can be added as a transport layer without touching the protocol core. A real factory provisioning flow would replace `PocIssuer` with an offline issuer and ship only the public key to verifier builds. None of those transports/factory custody changes are in this build.
+The logical `TapField` is an interface (`put`, `take`, `flush`) with an in-memory implementation for the single-phone ceremony and tests. The two-phone `RealSession` now uses the same `LetheDevice` state machine over a real `FrameChannel`; a QR or NFC-field transport for `TapMessage` objects remains an extension (not implemented). The flight side exposes byte-exact `Transfer` frames and `FileTransfer`, and the framed TCP transport is a separate layer that does not touch the protocol core. A real factory provisioning flow would replace `PocIssuer` with an offline issuer and ship only the public key to verifier builds. Factory custody and QR taps are not in this build.

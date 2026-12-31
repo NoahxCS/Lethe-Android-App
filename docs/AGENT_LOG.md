@@ -23,6 +23,8 @@ This file records the delegated work, the model/provider used, and the validatio
 | `platform` | task-7 — follow-up review of hardening commit `bfb188b` | `docs/PLATFORM_REVIEW_FOLLOWUP.md` | Per-finding closure/regression review | **Completed.** PASS, no High/Blocking; R1 Medium (same ensureAesKey issue) plus Low R2–R8 and partial items. |
 | `conformance` | task-8 — final short re-review of residual-fix commit `d0d1e75` | `docs/CONFORMANCE_REVIEW_FINAL.md` | Closure of H5/R1, M-A, M-B, docs/tests | **Completed.** PASS for single-phone POC; no Blocker/High/Medium; re-ran JVM 4/4. |
 | `platform` | task-9 — final short re-review of residual-fix commit `d0d1e75` | `docs/PLATFORM_REVIEW_FINAL.md` | Closure of R1–R6/L items | **Completed.** PASS; no High/Blocking; R1–R4/R6 closed; only Low/accepted residuals. |
+| `wifi-researcher` | task-1 — Wi-Fi Direct + local-socket transport research for the two-phone flow | `docs/WIFI_DIRECT_NOTES.md` | Permissions API 26–34, host/joiner group flow, socket addressing, pitfalls, two-emulator `adb forward` recipe | **Completed.** Notes delivered and used for the v0.2.0 `WifiDirectManager`/`PeerLink`/manual-IP design; flagged location-mode and stale-group pitfalls. |
+| `twophone-review` | v0.2.0 independent review of the real two-phone link, UI, receiver ingestion and tests | `docs/TWO_PHONE_REVIEW.md` | Findings with file:line evidence, verdict, limits | **Completed.** No Critical bypass; 2 High (unsigned labels, duplicate AES key), 5 Medium; lead late-pass response appended. Not re-reviewed. |
 
 All three initial agents were managed subagents using `tokenharbor/deepseek-v4.1-flash-1214`; they shared the filesystem, not the lead's conversation. The lead reviewed their outputs and integrated/implemented the app.
 
@@ -35,6 +37,7 @@ All three initial agents were managed subagents using `tokenharbor/deepseek-v4.1
 5. **Compose UI:** custom dark theme and ring mark; Home, Ceremony setup/progress/results with 9 phase cards and dynamic phase 9, Vault + package detail, Device & ring, NFC read/write screen, Settings/claim ledger, Developer test bench; one ViewModel/StateFlow, no network.
 6. **Verification:** JVM tests (first 3/3 methods, now 4/4 including failed-destruction retry), instrumentation tests (first 8/8 methods on the API 34 emulator, then 14/14 after review hardening, now 15/15 after residual fixes), manual emulator flows with debug and release APKs (one view → destruction → denial; AOTBC fail-closed at phase 4; two-view enforcement; 15/15 and 15/15 and 8/8 on device; four-size benchmark), screenshots captured from the release build.
 7. **Documentation and release:** README, ARCHITECTURE, PROTOCOL, SECURITY, DEV_MODE, TESTING, STATUS, this log, final screenshots, GitHub release APK, and review follow-up.
+8. **v0.2.0 two-phone flow:** implemented `link/FrameChannel.kt` (length-prefixed TCP frames), `link/PeerLink.kt` (local addresses, host server, client connect), `link/WifiDirectManager.kt` (host/joiner P2P, permission and group handling), `link/RealSession.kt` (sender-first Tap1, receiver Tap2, NFC-pinned peer ring on both sides, signed envelope and AES-GCM flight, staged receiver ciphertext). Added `VaultStore.ingestReceivedPackage` (fresh receiver-local wrapped KeySlot, no decrypt), `TransferScreen` + ViewModel link flow, Home primary action and Developer/demo demotion, NFC read callback for peer pin, manifest Wi-Fi/Internet permissions, JVM `RealSessionTest` (3 methods) and Android `TwoPhoneLoopbackTest`. Ran a full two-emulator manual-IP TCP transfer and receiver one-view erasure.
 
 ## 4. Discussion and validation decisions
 
@@ -43,7 +46,7 @@ All three initial agents were managed subagents using `tokenharbor/deepseek-v4.1
 - **Erasure timing:** the core keeps the reference's lazy `tryView()` for semantic/byte fidelity; the app calls `destroyIfConsumed()` after delivering the final view and reconciles on vault listing/expiry. Instrumentation tests cover one view, two views, expiry, tamper and delete.
 - **KeySlot storage:** raw 68-byte slot files are never written on Android; per-package Keystore AES-GCM keys wrap the blob and are deleted on destruction.
 - **Policy binding:** sender_pub→handshake peer and signed hash→manifest checks are enforced at the vault without changing envelope bytes; the Python vectors still verify the upstream envelope format.
-- **Transport:** `platform`'s recommendation for the POC baseline (logical in-process channels on one device, real crypto, no extra radio/camera permissions) was adopted; two-device QR/hotspot transport remains roadmap.
+- **Transport:** the v0.1.0 baseline used logical in-process channels on one device with real crypto. For v0.2.0 the user requested real end-to-end operation with two rings and two NFC phones; the lead implemented a real untrusted TCP link (Wi-Fi Direct primary, manual-IP fallback) with the peer ring pinned over NFC. Single-phone simulation is retained only as a labelled demo. Physical NFC/Wi-Fi Direct hardware validation remains to be done on the user's phones; the two-emulator run used manual IP and the documented pasted-ring fallback.
 - **Claims:** "15/15 attacks blocked" is treated as a scripted logic battery, not a security proof; "NIST SP 800-88", "formally verified", "unhackable", "TEE-backed" (unless positively reported) and "production issuer" are explicitly avoided.
 
 ## 5. Review round
@@ -95,6 +98,16 @@ Final re-review tasks 8/9 against `d0d1e75` returned:
 
 A post-review Home chip label was shortened ("Final view erases") to avoid clipping on the 1080×2400 emulator, and documentation/screenshot/release files were finalized; these are not part of the reviewed `d0d1e75` code paths.
 
+### v0.2.0 two-phone round
+
+The user asked for real end-to-end operation rather than the single-phone simulation (two rings and two NFC-enabled phones). Work in this round:
+
+- `wifi-researcher` produced `docs/WIFI_DIRECT_NOTES.md` (permissions, group owner/joiner, `WifiP2pInfo`, location-mode requirement, OEM pitfalls, emulator forwarding recipe).
+- Lead implemented the framed socket channel, Wi-Fi Direct manager, manual-IP helper, sender/receiver `RealSession`, peer-ring pinning (NFC read plus documented paste fallback), receiver vault ingestion, transfer UI and Home/navigation changes.
+- Tests: JVM **7/7** methods (4 prior + 3 real-session), instrumentation **16/16** (15 prior + real TCP loopback + receiver vault one-view erasure).
+- Manual two-emulator run over manual IP / `adb forward` completed send → receive → accept → one view → key destroyed; slots directory empty. NFC and Wi-Fi Direct were **not** exercised on hardware.
+- A fourth independent review (`twophone-review`, same provider/model) is recorded in [TWO_PHONE_REVIEW.md](TWO_PHONE_REVIEW.md). It returned **changes required** with 2 High and 5 Medium findings and no Critical bypass. The lead made a late-pass fix set and appended a response to that file: H1/H2/M1/M3/M4/M5 and most Low items addressed, M2 by wording. The fixes were not independently re-reviewed, the two-emulator E2E was not repeated after them, and no dedicated tests were added for them. JVM 7/7, instrumentation 16/16 and lint 0 errors passed after the fixes.
+
 ## 6. Git history
 
 | Commit | Subject |
@@ -104,6 +117,7 @@ A post-review Home chip label was shortened ("Final view erases") to avoid clipp
 | `bfb188b` | fix(android): verify key deletion and preserve identity/slots on transient errors (review hardening, 14 instrumentation tests) |
 | `d0d1e75` | fix(android): close follow-up review residuals (H5/R1, M-A, M-B) — strict AES key lookup, peer/hash before expiry cleanup, confirmed-destruction retry; 15 instrumentation + 4 JVM methods |
 | final docs/release commit | README, architecture/protocol/security/dev/testing/status/agent docs, screenshots, reviews/follow-ups, release metadata |
+| v0.2.0 commit | real two-phone flow: framed TCP transport, Wi-Fi Direct + manual IP, NFC/pasted peer-ring pin, sender-first Tap1/Tap2, receiver vault ingestion, transfer UI, JVM + loopback tests, docs/release |
 
 The remote is `https://github.com/NoahxCS/Lethe-Android-App` (branch `main`).
 

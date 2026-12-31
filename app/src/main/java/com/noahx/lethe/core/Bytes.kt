@@ -3,6 +3,8 @@ package com.noahx.lethe.core
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /** Small byte helpers shared by the protocol core. */
 internal val secureRandom = SecureRandom()
@@ -39,6 +41,13 @@ fun ByteArray.sha256(): ByteArray = MessageDigest.getInstance("SHA-256").digest(
 
 fun ByteArray.sha256Hex(): String = sha256().toHex()
 
+/** HMAC-SHA256 over a label/payload; used for the session-key-authenticated flight receipt. */
+fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(key, "HmacSHA256"))
+    return mac.doFinal(data)
+}
+
 fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)
 
 /** Best-effort wipe of a mutable buffer. JVM/GC copies cannot be controlled. */
@@ -47,4 +56,3 @@ fun wipe(vararg buffers: ByteArray?) {
         if (b != null) b.fill(0)
     }
 }
-

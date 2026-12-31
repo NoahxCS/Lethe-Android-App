@@ -15,18 +15,18 @@ Everything below was run from this repository on 31 Dec 2026 (Asia/Calcutta). Co
 | BouncyCastle | bcprov-jdk18on 1.78.1 |
 | Android SDK | platforms;android-34, build-tools 34.0.0, platform-tools 37.0.3 |
 | Emulator | Android Emulator 37.3.10; AVD `lethe_api34` (Pixel 6, system-images;android-34;google_apis;x86_64), headless, WHPX |
-| App | minSdk 26, compile/target 34; `versionName 0.1.0-poc`; debug variant `0.1.0-poc-debug` |
+| App | minSdk 26, compile/target 34; `versionName 0.2.0-poc`; debug variant `0.2.0-poc-debug` |
 | Python | 3.13 with cryptography 50.0.2; upstream vectors also verified against 46.0.7 in a throwaway venv |
 
 The emulator has no NFC hardware, so physical tag tests are not possible here.
 
-## 2. JVM core tests
+## 2. JVM tests
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
 ```
 
-[CoreProtocolTest.kt](../app/src/test/java/com/noahx/lethe/CoreProtocolTest.kt) runs four test methods:
+[CoreProtocolTest.kt](../app/src/test/java/com/noahx/lethe/CoreProtocolTest.kt) runs four core test methods and [RealSessionTest.kt](../app/src/test/java/com/noahx/lethe/RealSessionTest.kt) runs three real-session methods. **7/7 test methods pass**:
 
 | Test method | Checks | Result |
 |---|---|---|
@@ -34,8 +34,11 @@ The emulator has no NFC hardware, so physical tag tests are not possible here.
 | `attackBatteryFifteenScenarios` | 15 ported `lethe_attacks.py` scenarios | **15/15 passed** |
 | `pythonReferenceVectors` | 8 Python↔Kotlin vector groups from `tools/vectors/lethe_vectors.json` | **8/8 passed** |
 | `failedSlotDestructionIsNotReportedAsConfirmed` | KeySlot `onDestroy` failure throws a `StorageError` from `tryView`, `destroyIfConsumed` returns false while the host failure persists, and a retry succeeds once the host recovers; no false "destroyed" return | **Passed** |
+| `realSenderReceiverSessionDerivesSameKeyAndTransfersVerifiedCiphertext` | Sender and receiver run concurrently through the bi-directional length-prefixed framed channel; both pin the other's ring; Tap1/Tap2 and key derivation complete; the receiver verifies the envelope, peer key, signed hash, manifest and ciphertext; the recovered AES key decrypts the staged flight byte-for-byte to the source; the sender retains neither key nor ciphertext | **Passed** |
+| `senderRejectsTap2FromRingOtherThanTheNfcPinnedPeer` | Receiver answers with a valid Tap2, but the sender pinned a different ring: sender rejects with a ring-pin error before any envelope/flight | **Passed** |
+| `receiverRejectsTap1FromRingOtherThanTheNfcPinnedPeer` | Sender's Tap1 is valid, but the receiver pinned a different ring: receiver rejects with a ring-pin error before deriving a key or accepting data | **Passed** |
 
-The XML report is generated at `app/build/test-results/testDebugUnitTest/TEST-com.noahx.lethe.CoreProtocolTest.xml`; an archived copy is committed at [docs/test-results/jvm-core.xml](test-results/jvm-core.xml). On the final run all three methods passed.
+The XML reports are generated under `app/build/test-results/testDebugUnitTest/`; an archived copy of the core report is committed at [docs/test-results/jvm-core.xml](test-results/jvm-core.xml) and the real-session report at [docs/test-results/jvm-real-session.xml](test-results/jvm-real-session.xml). On the final run all seven methods passed.
 
 The tests exercise the protocol core, not the Android UI. They share the suite implementations with Developer mode (`selftest/` in main source), so a pass on device means the same checks ran.
 
@@ -64,7 +67,7 @@ Prerequisites: a running emulator/device visible to `adb`.
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-Result on `lethe_api34(AVD) - 14` after the final residual-fix commit: **15 tests started, 15 passed, 0 failed**. Tests:
+Result on `lethe_api34(AVD) - 14`: **16 tests started, 16 passed, 0 failed**. Tests:
 
 **KeystoreIntegrationTest**
 
@@ -87,11 +90,34 @@ Result on `lethe_api34(AVD) - 14` after the final residual-fix commit: **15 test
 14. `metadataManifestTamperIsRejectedBeforeSlotUse` — replacing `manifest_hex` in metadata yields `TAMPERED` and `PolicyError("signed integrity hash ...")`, leaving the slot untouched.
 15. `validlySignedNonPeerExpiredEnvelopeCannotDestroyTheSlot` — a validly signed envelope from a non-peer identity carrying an expired policy is rejected on peer mismatch before any expiry cleanup; the wrapping key and slot remain available.
 
+**TwoPhoneLoopbackTest**
+
+16. `realSocketSessionThenReceiverVaultEnforcesOneViewAndErasesKey` — a real `ServerSocket`/`Socket` loopback through `PeerLink` and `RealSession` (sender and receiver concurrently, ring-pinned taps, envelope and AES-GCM flight), followed by `VaultStore.ingestReceivedPackage` and `viewPackage`: the receiver's plaintext is recovered once, its AndroidKeyStore wrapping key and slot file are destroyed, and the next view returns the exact access-denied line.
+
 The vault tests create unique package IDs/slot aliases and clean them up; they use software sender identities and do not depend on the app's device identity. The identity tests use the app's real app-data identity; `missingIdentityBackingKeyDoesNotSilentlyRotate` explicitly resets it at the end.
 
 The archived instrumentation report is [docs/test-results/android-instrumentation.xml](test-results/android-instrumentation.xml).
 
-## 5. Manual emulator run
+## 5. Manual emulator runs
+
+### Two-emulator end-to-end run
+
+Date: 31 Dec 2026. Two API 34 emulators (`emulator-5554` host/sender, `emulator-5556` joiner/receiver), debug APK `0.2.0-poc`, Android's manual-IP fallback because the emulator has no NFC and emulator Wi-Fi Direct is unreliable.
+
+1. Read each emulator's 128-byte ring image from its app sandbox (`run-as com.noahx.lethe cat shared_prefs/lethe_ring.xml`) and pasted the **other** emulator's image into the **No NFC here? Paste the other phone's ring image** field. Both showed **Peer ring pinned** with the peer's owner id and device key. This is the documented test-only substitute for the physical NFC read; issuer and peer-ring binding were still checked.
+2. Host emulator: **Manual IP / hotspot → Host: start listening**. It showed local IPs `10.0.2.16`/`10.0.2.15` and status "Listening on port 8988". `adb -s emulator-5554 forward tcp:18988 tcp:8988` forwarded the host loopback to the listener.
+3. Joiner: entered host `10.0.2.2`, port `18988`, tapped **Joiner: connect**. Receiver status moved through connecting and ring-pinned handshake.
+4. Within seconds the sender showed **Done**: "Sent to alpha. The receiver must accept it into its vault; its own key is erased after the allowed views." Sent summary: `lethe-brief.txt`, ciphertext 718 B in 1 frame, original 686 B, policy 1 view, recipient alpha. The receiver showed **Awaiting receiver acceptance** with sender key, manifest, note and policy; the file was staged and verified but not yet in the vault.
+5. Receiver tapped **Accept into this phone's vault**: status **Done**, "Stored in this phone's vault as a normal package … (1 allowed)." `run-as` showed `no_backup/packages/rx-…` and `no_backup/slots/rx-….slot` (97 B wrapped slot).
+6. Receiver tapped **Open received package in the vault → Take the permitted view (1 left)**. Result: **View granted 1 of 1** and **Key destroyed**, with "Wrapping-key deletion confirmed by absence check; slot file unlinked; in-memory key wiped." The recovered sample plaintext was displayed; recovered 686 B in 1 frame with manifest and all GCM tags verified.
+7. After the view, `run-as ... ls no_backup/slots` showed the slots directory empty; `no_backup/packages/rx-…` still held the ciphertext and envelope. The vault list showed **Key destroyed** and "1 view · 1 consumed"; the package detail kept the cached view result. The automated instrumentation test covers the explicit second-access denial (`Access denied. Cryptographic key has been destroyed.`).
+8. No `FATAL EXCEPTION` was observed during the flow.
+
+This run did **not** exercise NFC radio reads or Wi-Fi Direct. The NFC button was displayed but not used; the Wi-Fi Direct path was not selected. Physical-hardware validation remains for the two real phones.
+
+> **Late-pass caveat:** this manual two-emulator E2E was run on the build **before** the H1/H2/M1–M5 review fixes (ACK HMAC, signed-label/filename handling, single key copy, replay persistence, accept guard, ingest copy). After those fixes, the JVM suite (7/7), instrumentation suite (16/16) and lint passed, and the release APK was rebuilt, but the two-emulator E2E was **not** repeated. No dedicated automated tests were added for metadata tamper, forged ACK, cross-session replay, accept race or post-copy ingest failure.
+
+### Manual single-phone emulator run
 
 Device: AVD `lethe_api34` (Android 14, 1080×2400). Release APK `0.1.0-poc` was used for the final clean pass after the hardening commit; an earlier release build and debug builds were used for the additional checks noted below. UI wording changed slightly in the hardening commit, but the flows are the same.
 
@@ -131,14 +157,14 @@ These numbers are for this emulator session and are not frozen benchmark artefac
 
 - `.\gradlew.bat :app:assembleDebug` and `:app:assembleRelease` succeed.
 - `:app:assembleDebugAndroidTest` succeeds.
-- APK artifacts in this session: debug 21,035,078 B; release 14,236,949 B (release signed with debug signing config for POC installation; release SHA-256 `5C705918CACF4197BDEB0E3515B6A920E6068DC9931F30A9F0AB3001E84985E4`).
-- Manifest contains no internet/location/camera/storage permissions; NFC is optional hardware; `allowBackup=false`.
+- APK artifacts are rebuilt for `0.2.0-poc`; final sizes and SHA-256 are recorded in [RELEASE_NOTES_v0.2.0-poc.md](RELEASE_NOTES_v0.2.0-poc.md). Release is still signed with the debug signing config for POC installation.
+- Manifest now contains `INTERNET` (required for local TCP sockets), `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE`, `ACCESS_NETWORK_STATE`, `NEARBY_WIFI_DEVICES` (`neverForLocation`), `ACCESS_FINE_LOCATION` (max SDK 32) and `NFC`; camera/storage permissions are absent; NFC and Wi-Fi Direct features are optional; `allowBackup=false`.
 - `.\gradlew.bat :app:lintDebug` completes with **0 errors, 11 warnings** (dependency-update notices, one Compose `ModifierParameter` ordering warning, and minor test/resource notices). No lint error was suppressed. The warnings are non-blocking for this POC.
 
 ## 7. What was not tested
 
 - Physical NTAG215 read/write on an NFC-capable phone, tag-loss/torn-write behavior, read-only tags.
-- A second physical phone, Wi-Fi Direct, QR/hotspot/TCP transport, radio throughput, relay/distance tests.
+- A second **physical** phone, physical NFC ring reads/writes, Wi-Fi Direct discovery/group formation, radio throughput, relay/distance tests. The TCP transport itself was tested between two emulators and on-device loopback; the single-phone demo channels are still simulated by design.
 - API 26–32 runtime behavior of the wrapped-software identity (the API 34 emulator used Keystore Ed25519); Keystore AES wrapping was tested directly.
 - Side channels, memory dumps, flash forensics, wear-levelling/journal recovery, NIST SP 800-88 validation.
 - Formal verification (no Tamarin model exists), measured AOTBC, TERA/CoRDe/FSKE.

@@ -572,9 +572,102 @@ class VaultStore(
         openedRoot.deleteRecursively()
         File(cacheDir, "stage").deleteRecursively()
         File(cacheDir, "lethe-verify").deleteRecursively()
+        File(cacheDir, "transfer-verify").deleteRecursively()
     }
 
     fun readEnvelope(packageId: String): SignedEnvelope = readEnvelope(dirFor(packageId))
+
+    /**
+     * Receiver-side package ingestion for a real two-phone session.
+     *
+     * The ciphertext arrived over the peer link and has already had its
+     * manifest checked against the signed envelope and its sender key pinned
+     * to the physical ring read over NFC. This stores it as a normal vault
+     * package with a fresh local KeySlot (wrapped under a per-package
+     * AndroidKeyStore key). It does NOT decrypt: the receiver must later open
+     * the package through viewPackage(), which enforces recipient, expiry and
+     * view budget, verifies every GCM tag, and destroys the key on the final
+     * permitted view.
+     */
+    fun ingestReceivedPackage(
+        packageId: String,
+        displayName: String,
+        mimeType: String?,
+        originalSize: Long,
+        chunkCount: Int,
+        encryptedCiphertext: File,
+        envelope: SignedEnvelope,
+        senderName: String,
+        receiverName: String,
+        senderDevicePub: ByteArray,
+        receiverDevicePub: ByteArray,
+        sessionId: ByteArray,
+        manifestHex: String,
+        aesKey: ByteArray,
+        now: Long = clock()
+    ): PackageMeta {
+        requireValidId(packageId)
+        if (!envelope.verifySignature()) throw LetheException.PolicyError("PCCP envelope signature invalid")
+        if (!envelope.checkIntegrityHash(manifestHex)) throw LetheException.PolicyError("signed integrity hash does not match manifest")
+        if (!envelope.senderPub.contentEquals(senderDevicePub)) throw LetheException.PolicyError("envelope sender is not the pinned peer key")
+        val actual = Transfer.sha256Hex(encryptedCiphertext)
+        if (!actual.equals(manifestHex, ignoreCase = true)) throw LetheException.TransferError("ciphertext manifest mismatch")
+        val dir = dirFor(packageId)
+        if (dir.exists()) throw LetheException.StorageError("package id already exists")
+        val safeName = safeDisplayName(displayName)
+        val encryptedFilename = safeFileName(safeName) + ".enc"
+        try {
+            dir.mkdirs()
+            val payload = File(dir, PAYLOAD_FILE)
+            // Copy, never move: a transient failure after this point must leave
+            // the staged ciphertext available for a retry. The caller deletes
+            // the staging copy only after ingest returns successfully.
+            java.nio.file.Files.copy(
+                encryptedCiphertext.toPath(), payload.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
+            writeTextAtomic(File(dir, ENVELOPE_FILE), envelope.toPrettyJson())
+            writeTextAtomic(File(payload.path + ".sha"), manifestHex)
+            slotStore.create(
+                slotId = packageId,
+                key = aesKey,
+                maxViews = envelope.policy.maxViews.toLong(),
+                expiresAt = envelope.policy.expiresAt,
+                created = now
+            )
+            val meta = PackageMeta(
+                id = packageId,
+                displayName = safeName,
+                mimeType = mimeType,
+                encryptedFilename = encryptedFilename,
+                originalSize = originalSize,
+                ciphertextSize = payload.length(),
+                chunkCount = chunkCount,
+                manifestHex = manifestHex,
+                senderName = senderName,
+                receiverName = receiverName,
+                senderDevicePubHex = senderDevicePub.toHex(),
+                receiverDevicePubHex = receiverDevicePub.toHex(),
+                sessionIdHex = sessionId.toHex(),
+                createdAt = now,
+                lastViewedAt = null,
+                viewsGranted = 0,
+                keyDestroyed = false,
+                maxViews = envelope.policy.maxViews,
+                expiresAt = envelope.policy.expiresAt,
+                recipient = envelope.policy.recipient,
+                destruction = envelope.policy.destruction,
+                note = envelope.policy.note
+            )
+            writeMeta(meta)
+            log("INFO", "Received package stored: ${safeName} (${payload.length()} B ciphertext, ${envelope.policy.maxViews} view(s), recipient ${envelope.policy.recipient}); local wrapped KeySlot created")
+            return meta
+        } catch (e: Exception) {
+            runCatching { slotStore.deleteSlot(packageId) }
+            dir.deleteRecursively()
+            throw if (e is LetheException) e else LetheException.StorageError("could not store received package: ${e.message}", e)
+        }
+    }
 
     fun readMeta(packageId: String): PackageMeta = readMeta(dirFor(packageId))
 

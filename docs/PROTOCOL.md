@@ -52,6 +52,25 @@ offset  size  field
 
 Transport JSON is not signed as a whole; field order there is irrelevant. Base64 is standard with padding. `response` is null on Tap1 and 64 bytes on Tap2.
 
+**v0.2.0 two-phone adaptation.** In the single-phone demo the tap objects move through an in-process `TapField`. In the real two-phone flow the same canonical Tap1/Tap2 objects move as `TAP` frames on the peer link, in the reference direction: the sender (Alpha) emits Tap1 first, the receiver (Bravo) audits it and answers Tap2. Before auditing, the receiver requires `tap1.ring` to equal the ring image it read from the peer's physical NTAG215 (or the documented emulator paste fallback); the sender requires `tap2.ring` to equal the ring it pinned. The ring check is an Android-side pin, not a change to the signed transcript. `sender_pub` in the envelope is likewise required to equal the pinned sender ring's device key.
+
+### 3.1.1 Peer-link framing (v0.2.0)
+
+The peer link is untrusted. Frames are `type(4) | length(4) | payload(length)` big-endian over TCP:
+
+| Type | Name | Payload |
+|---|---|---|
+| 1 | `HELLO` | JSON: role, name, device_pub hex, nonce, ts (sender → receiver; hints only) |
+| 2 | `READY` | JSON: role, name, device_pub hex, nonce, ts (receiver → sender; hints only) |
+| 3 | `TAP` | canonical Tap1 or Tap2 JSON, UTF-8 |
+| 4 | `ENVELOPE` | JSON object of the signed PCCP envelope |
+| 5 | `FLIGHT_META` | JSON: ciphertext_size, chunk_count, manifest_hex, display_name, mime_type, original_size, names |
+| 6 | `FLIGHT_CHUNK` | raw bytes of the sealed `payload.enc` stream (already AES-256-GCM framed; 64 KiB pieces) |
+| 7 | `ACK` | JSON: status (`tap2_ok` or `received`), optional detail |
+| 8 | `ERROR` | JSON error detail; never a success signal |
+
+A frame length above 2 MiB is rejected. Declared ciphertext size above 512 MiB is rejected. The receiver requires the staged byte count to equal the declared size and its SHA-256 to equal the signed manifest before sending `received`. The transport carries no plaintext and no session key.
+
 ### 3.2 Canonical signed bytes
 
 ```
@@ -183,6 +202,6 @@ Vector blob starts `0000004c455448456955b9...`. Note the reference comment above
 
 **Android hardening around the same formats:** strict tap decode, receiver/sender label checks, non-finite AOTBC rejection, persisted sender replay snapshot, sender-pub/hash binding at the vault, atomic plaintext output, wrapped per-package KeySlot and eager final-view destruction, expiry cleanup, no clear-text key logs.
 
-**Deliberate POC deviations:** embedded demo issuer keypair, in-process logical NFC field/flight on one phone, virtual Bravo peer, caller-supplied AOTBC, no two-device transport, no physical NFC validation, debug-signed release APK.
+**Deliberate POC deviations:** embedded demo issuer keypair, in-process logical NFC field/flight for the retained single-phone demo, virtual Bravo peer in that demo, caller-supplied AOTBC, debug-signed release APK. The two-phone flow uses a real untrusted TCP link and physical-ring pinning, but physical NFC and Wi-Fi Direct were not hardware-tested in this build; NFC uses a documented pasted-image fallback only on emulators/tests.
 
 **Deliberately not changed from v1:** empty GCM AAD, unkeyed manifest, random nonces, single session key/no FSKE, raw-challenge response signature without extra domain separation, no TERA/CoRDe/Tamarin. These are paper roadmap/caveat items, not hidden.

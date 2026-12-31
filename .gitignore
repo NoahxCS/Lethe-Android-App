@@ -1,5 +1,6 @@
 # Local reference material and toolchains
 _reference/
+_upstream/
 _tools/
 __pycache__/
 *.pyc

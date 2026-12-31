@@ -18,6 +18,7 @@ This build is a research proof-of-concept. It must not be presented as "unhackab
 - The Android app process and the installed APK (no malware in-process)
 - AndroidKeyStore as a key custodian; its reported security level is displayed truthfully
 - The cooperating viewer runtime: the app calls the policy gate and KeySlot on every view. A malicious receiver that skips the gate or exfiltrates the key/plaintext is outside the guarantee
+- **v0.2.0:** the peer link (Wi-Fi Direct or shared Wi-Fi/hotspot TCP) is untrusted. Its HELLO/READY fields (names, device public keys) are not authenticated and are never used for identity. The only identity pins are the ring images read out-of-band and the signed taps/envelope.
 - The issuer public key pin (in this POC, the embedded demo authority)
 - The BouncyCastle/JCE cryptographic implementations
 
@@ -41,7 +42,7 @@ This build is a research proof-of-concept. It must not be presented as "unhackab
 | Ring is issuer-attested | Ed25519 issuer signature over owner_id‖device_pub‖recovery_hash | Checked (JVM/vector/emulator), POC issuer only |
 | Cloned ring alone cannot authenticate | Tap/challenge signatures require the bound device private key | Checked |
 | Tap transcript/authenticity | Signed canonical Tap1/Tap2; ring signature verified on every audit | Checked (vectors + suites) |
-| Replay/freshness | ±60 s timestamps, 128-entry nonce memory (sender side persisted) | Checked; wall-clock depends on device clocks |
+| Replay/freshness | ±60 s timestamps, 128-entry nonce memory. In v0.2.0 the real two-phone session loads and saves the persisted `ReplayStore` snapshot for both the sender and receiver audit roles; the single-phone virtual peer is fresh per run. | Checked for the real-session code path in static review; wall-clock depends on device clocks |
 | AOTBC admission gate | Caller-supplied score ≥ 0.70, fail-closed; excluded from HKDF | Checked; **not a measured relay defence** |
 | Forward-secret key exchange | Ephemeral X25519 keys, wiped after use; no long-term ECDH | Checked |
 | Key never transmitted | Derived locally; Tap JSON/canonical bytes checked in attack 1 for absence of key bytes/hex/base64 | Checked at logic level; no memory-safety proof |
@@ -123,10 +124,11 @@ Each package gets its own Keystore AES-256-GCM key; deleting it is what makes wr
 
 ## 7. Transport and platform reality
 
-- In-app NFC field and flight are **logical in-process channels**; the counterpart is a fresh virtual peer (Bravo) each ceremony. This mirrors the paper's simulated PC field/flight. No two-phone transport (Wi-Fi Direct, QR, TCP) is shipped.
-- The NFC NTAG215 path is implemented (one NDEF MIME record, strict read/issuer check, reader mode) but not hardware-validated; the API 34 emulator has no NFC adapter and disables the controls.
-- Real transport would not, by itself, add cryptographic protection: tap messages are public signed transcripts; flight frames are authenticated ciphertext. Channel separation matters for the trust story, but the production radio implementation and real dual-device validation remain roadmap work.
-- No network permission, no analytics. `allowBackup=false`, package/slot data in no-backup storage, FileProvider limited to cache/opened.
+- **v0.2.0 two-phone flow:** sender and receiver run on two devices/emulators over a real TCP link, either a Wi-Fi Direct group or a shared Wi-Fi/hotspot with manual host IP. The transport is plain TCP; there is no TLS. The link is treated as hostile: taps are signed, the envelope is signed, the flight is AES-256-GCM, the sender key is pinned to the receiver's NFC-read ring and the envelope's `sender_pub` must equal the sender ring's device key. Wi-Fi Direct link encryption/group ownership is transport-level only and is **not** peer authentication.
+- **What a network attacker can still do:** observe ciphertext and signed public tap transcripts, drop/delay/corrupt frames (fail closed), and try to relay the physical tap (distance/relay is out of scope). They cannot forge a tap, Tap2 challenge response, envelope, or GCM frame without the pinned device keys/session key. A wrong ring, tampered envelope/manifest/ciphertext, wrong recipient, expired policy, or exceeded view budget is rejected.
+- **Physical NFC and Wi-Fi Direct hardware untested:** the NTAG215 read/write path is implemented (one NDEF MIME record, strict issuer and ring-pin checks, reader mode). The two-emulator run used the documented **pasted-ring fallback** because the emulator has no NFC; Wi-Fi Direct group formation was not used. Physical phones/rings still need validation. On real phones, use the NFC read, not the paste field, for the OOB pin.
+- **Single-phone demo remains logical:** the Home **Single-phone demo** still uses an in-process NFC field and flight with a fresh virtual peer (Bravo). It is labelled as a demo and retained for the Developer bench; it is not the two-phone flow.
+- **Permissions:** `INTERNET` is present because Android requires it for local TCP sockets; the app has no server endpoint, analytics or cloud. It also declares Wi-Fi state, `NEARBY_WIFI_DEVICES` (API 33+, `neverForLocation`), `ACCESS_FINE_LOCATION` (max SDK 32), and NFC. Location **services** may need to be on for Wi-Fi Direct discovery. `allowBackup=false`; package/slot data live in no-backup storage; FileProvider is limited to cache/opened.
 
 ## 8. Reference v1 limitations still present
 
@@ -134,7 +136,7 @@ Each package gets its own Keystore AES-256-GCM key; deleting it is what makes wr
 - Unkeyed ciphertext manifest; the signed envelope binds it for this app, but it is not a MAC (a manifest rewrite plus ciphertext alteration still fails GCM tags without the key).
 - Random 96-bit nonces per frame (birthday bound); no per-chunk FSKE.
 - Tap canonical concatenation has no version/domain tags around variable fields; Tap2 response signs the raw challenge. Domain-separated transcript + challenge signing are paper/Tamarin hardening items.
-- Replay state is persisted for the sender role only; the virtual peer is fresh per run. Timestamps are wall-clock (future skew up to +60 s accepted by the ±60 s window).
+- Replay state is persisted across real two-phone sessions for both audit roles via `ReplayStore` (the session loads the snapshot and saves the device's post-audit replay memory). The single-phone demo's virtual peer is still fresh per run. Timestamps are wall-clock (future skew up to +60 s accepted by the ±60 s window). The cross-session replay fix was not covered by a dedicated automated test in this late pass; see the v0.2.0 review response.
 - The upstream issuer fixture (pub without matching key) is fixed in Android by a consistent embedded demo pair; see [SPEC_CONFORMANCE.md](SPEC_CONFORMANCE.md).
 
 ## 9. Claim ledger (short)
@@ -151,6 +153,7 @@ Each package gets its own Keystore AES-256-GCM key; deleting it is what makes wr
 | "Hardware-backed / TEE-protected signing" | **Only if** `KeyInfo` reports tee/strongbox; on the API 34 emulator it reported software. No claim for the wrapped fallback or without a positive check. |
 | "Unhackable / quantum-safe / relay-resistant" | **No.** Out of scope; roadmap. |
 | "Production issuer trust" | **No.** Demo issuer key is embedded. |
-| "Two-phone / NFC hardware validated" | **No.** Logical channels; NDEF path untested on physical NTAG215. |
+| "Two-phone flow implemented over a real untrusted link" | **Yes** — real TCP over manual IP was exercised between two emulators and in on-device loopback; framed protocol, ring pin checks, flight and receiver vault are tested. |
+| "Two-phone / NFC hardware validated" | **No.** Physical NTAG215 reads/writes and Wi-Fi Direct have not been tested on two physical phones; the two-emulator run used the paste-ring fallback and manual IP. Not validated on hardware. |
 
 See [SPEC_CONFORMANCE.md](SPEC_CONFORMANCE.md) for the full matrix and wording guidance, and the independent reviews for the final gap list.

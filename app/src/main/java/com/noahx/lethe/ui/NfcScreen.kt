@@ -124,7 +124,8 @@ fun NfcRingScreen(
     mode: NfcMode,
     currentRing: Ring,
     onBack: () -> Unit,
-    onLog: (String, String) -> Unit
+    onLog: (String, String) -> Unit,
+    onRingRead: ((Ring) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -168,6 +169,9 @@ fun NfcRingScreen(
                         if (mode == NfcMode.READ) {
                             scannedRing = result
                             scannedIsThisDevice = result.devicePub.contentEquals(currentRing.devicePub)
+                            if (!result.devicePub.contentEquals(currentRing.devicePub)) {
+                                onRingRead?.invoke(result)
+                            }
                             success = true
                             detail = "Ring verified: issuer seal valid, 128-byte payload, owner ${result.ownerId.toHex().take(16)}…"
                             instruction = "Ring read. You can hold another ring, or close this screen."
