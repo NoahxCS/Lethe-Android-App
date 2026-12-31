@@ -48,18 +48,44 @@ object KeystoreCrypto {
         return generator.generateKey()
     }
 
+    /** Strict existence check: Keystore errors propagate instead of looking like "absent". */
+    fun containsKeyStrict(alias: String): Boolean = keyStore().containsAlias(alias)
+
+    /** Convenience for non-security display/test callers; never use this as proof of deletion. */
     fun hasKey(alias: String): Boolean = try {
-        keyStore().containsAlias(alias)
+        containsKeyStrict(alias)
     } catch (_: Exception) {
         false
     }
 
-    fun deleteKey(alias: String) {
-        try {
-            val ks = keyStore()
-            if (ks.containsAlias(alias)) ks.deleteEntry(alias)
+    /**
+     * Delete an alias and CONFIRM it is gone. Returns true only after a strict
+     * containsAlias check reports absence. Retries briefly, then fails false so
+     * callers never report "key destroyed" unless deletion is verified.
+     */
+    fun deleteKey(alias: String): Boolean {
+        repeat(3) { attempt ->
+            try {
+                val ks = keyStore()
+                if (!ks.containsAlias(alias)) return true
+                ks.deleteEntry(alias)
+                if (!keyStore().containsAlias(alias)) return true
+            } catch (_: Exception) {
+                // fall through to retry / final verification
+            }
+            if (attempt < 2) {
+                try {
+                    Thread.sleep(25)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return false
+                }
+            }
+        }
+        return try {
+            !keyStore().containsAlias(alias)
         } catch (_: Exception) {
-            // Best effort: callers treat the Keystore as the root of trust.
+            false
         }
     }
 
@@ -126,4 +152,3 @@ object KeystoreCrypto {
         else -> "Keystore key (hardware backing not reported)"
     }
 }
-

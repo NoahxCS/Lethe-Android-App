@@ -121,7 +121,7 @@ fun HomeScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(
                         listOf(
-                            "Identity" to "Ed25519 in Keystore",
+                            "Identity" to "Ed25519 device identity",
                             "Ring" to "128 B issuer-attested",
                             "Tap1" to "signed trust only",
                             "Mutual auth" to "challenge–response",
@@ -129,7 +129,7 @@ fun HomeScreen(
                             "Flight" to "64 KiB GCM frames",
                             "Verify" to "manifest + tags",
                             "Policy" to "signed PCCP envelope",
-                            "Erase" to "key destroyed after view"
+                            "Erase" to "key erased after final view"
                         )
                     ) { index, item ->
                         PhasePreviewCard(index + 1, item.first, item.second)

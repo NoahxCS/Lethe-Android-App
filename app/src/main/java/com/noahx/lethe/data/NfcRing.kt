@@ -100,5 +100,16 @@ object NfcRing {
                 }
             }
         }
+        // A write is only reported as successful after a read-back proves the
+        // tag now holds one issuer-valid 128-byte ring record. A lost/torn write
+        // or early tag removal therefore surfaces as an error.
+        val readBack = try {
+            read(tag, issuerPub)
+        } catch (e: IOException) {
+            throw IOException("Write could not be verified by read-back: ${e.message}", e)
+        }
+        if (!readBack.pack().contentEquals(payload)) {
+            throw IOException("Ring read-back does not match the image that was written")
+        }
     }
 }

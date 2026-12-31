@@ -43,6 +43,42 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
     // ------------------------------------------------------------ bootstrap
     fun retryLoad() = refreshAll()
 
+    /**
+     * Explicit recovery from the fatal identity screen. This is the ONLY path
+     * (besides the Device-screen rotate button) that replaces an existing
+     * identity when prefs already exist. Nothing rotates automatically.
+     */
+    fun resetIdentityFromFatal() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { container.resetIdentity() }
+                refreshAll()
+                notify("Device identity and ring reset")
+            } catch (e: Exception) {
+                _ui.update {
+                    it.copy(loading = false, fatalError = e.message ?: e::class.java.simpleName)
+                }
+                notify(e.message ?: "Identity reset failed", true)
+            }
+        }
+    }
+
+    /** Explicitly replace an invalid/corrupt ring without rotating the identity. */
+    fun repairRingFromFatal() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { container.repairRing() }
+                refreshAll()
+                notify("Ring re-provisioned for the existing identity")
+            } catch (e: Exception) {
+                _ui.update {
+                    it.copy(loading = false, fatalError = e.message ?: e::class.java.simpleName)
+                }
+                notify(e.message ?: "Ring provisioning failed", true)
+            }
+        }
+    }
+
     private fun refreshAll() {
         viewModelScope.launch {
             _ui.update { it.copy(loading = true, fatalError = null) }
@@ -344,7 +380,7 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 val message = e.message ?: e::class.java.simpleName
-                withContext(Dispatchers.IO) { container.devLog.add("ERROR", "ceremony", "Ceremony failed before sealing: $message") }
+                withContext(Dispatchers.IO) { container.devLog.add("ERROR", "ceremony", "Ceremony failed: $message") }
                 _ui.update {
                     it.copy(
                         ceremony = CeremonyUi(running = false, success = false, error = message, displayName = displayHint),
@@ -375,7 +411,8 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
         val id = UUID.randomUUID().toString()
         val dir = File(app.cacheDir, "stage/$id")
         dir.mkdirs()
-        return when (source) {
+        return try {
+            when (source) {
             CeremonySource.Sample -> {
                 val file = File(dir, SAMPLE_NAME)
                 file.writeText(SAMPLE_BRIEF, StandardCharsets.UTF_8)
@@ -384,11 +421,17 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
             is CeremonySource.Picked -> {
                 val candidate = source.displayName.trim().ifBlank { "lethe-file" }
                 val safeName = candidate.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").take(80).ifBlank { "lethe-file" }
+                if (source.suppliedSize != null && source.suppliedSize > MAX_INPUT_BYTES) {
+                    throw LetheException.StorageError("Selected file is larger than the POC limit of ${MAX_INPUT_BYTES / (1024 * 1024)} MiB")
+                }
                 val file = File(dir, safeName)
                 val input = app.contentResolver.openInputStream(source.uri)
                     ?: throw LetheException.StorageError("could not open the selected file (permission or provider issue)")
                 input.use { ins ->
                     file.outputStream().use { outs -> ins.copyTo(outs) }
+                }
+                if (file.length() > MAX_INPUT_BYTES) {
+                    throw LetheException.StorageError("Selected file is larger than the POC limit of ${MAX_INPUT_BYTES / (1024 * 1024)} MiB")
                 }
                 if (file.length() == 0L) {
                     // The reference can seal an empty file, but a proof-of-concept demo is
@@ -397,6 +440,10 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
                 val mime = source.mimeType ?: app.contentResolver.getType(source.uri)
                 PreparedSource(dir, file, candidate.take(96), mime, file.length())
             }
+            }
+        } catch (e: Exception) {
+            dir.deleteRecursively()
+            throw e
         }
     }
 
@@ -412,9 +459,11 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
             val result = withContext(Dispatchers.IO) {
                 runCatching { container.vaultStore.viewPackage(packageId) }
             }
-            val (packages, logs) = withContext(Dispatchers.IO) {
-                container.vaultStore.listPackages() to container.devLog.tail(240)
+            val refreshed = withContext(Dispatchers.IO) {
+                runCatching { container.vaultStore.listPackages() to container.devLog.tail(240) }
             }
+            val packages = refreshed.getOrNull()?.first ?: _ui.value.packages
+            val logs = refreshed.getOrNull()?.second ?: _ui.value.logs
             result.fold(
                 onSuccess = { outcome ->
                     _ui.update {
@@ -542,6 +591,7 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val SAMPLE_NAME = "lethe-brief.txt"
+        private const val MAX_INPUT_BYTES = 100L * 1024 * 1024
         val SAMPLE_BRIEF = """
             LETHE FIELD DEMO PAYLOAD — SAMPLE ONLY
             ==========================================================

@@ -18,8 +18,12 @@ class RingStore(
 
     @Synchronized
     fun getOrCreate(identity: DeviceIdentity): Ring {
+        if (!prefs.contains(KEY_RING)) return provisionFresh(identity, reason = "first launch")
         loadValid(identity)?.let { return it }
-        return provisionFresh(identity, reason = if (prefs.contains(KEY_RING)) "stored ring did not match the device identity" else "first launch")
+        log("WARN", "Stored ring failed issuer/device-key verification; refusing to replace it automatically.")
+        throw LetheException.RingError(
+            "The stored ring is invalid or no longer matches this device key. It was not replaced automatically. Choose 'Provision new ring for this identity' to replace it explicitly."
+        )
     }
 
     @Synchronized
@@ -44,10 +48,13 @@ class RingStore(
         } catch (e: Exception) {
             throw LetheException.RingError("ring provisioning failed: ${e.message}", e)
         }
-        prefs.edit()
+        val committed = prefs.edit()
             .putString(KEY_RING, ring.pack().joinToString("") { "%02x".format(it) })
             .putLong(KEY_CREATED, System.currentTimeMillis() / 1000L)
-            .apply()
+            .commit()
+        if (!committed) {
+            throw LetheException.RingError("could not persist the newly provisioned ring")
+        }
         log("INFO", "Ring provisioned ($reason): 128 B of 504, issuer seal verified, owner ${ring.ownerId.joinToString("") { "%02x".format(it) }.take(16)}…")
         return ring
     }
@@ -65,4 +72,3 @@ class RingStore(
         private const val KEY_CREATED = "created_at"
     }
 }
-

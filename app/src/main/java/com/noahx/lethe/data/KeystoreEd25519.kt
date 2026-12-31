@@ -64,7 +64,7 @@ object KeystoreEd25519 {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val keystore = KeystoreCrypto.keyStore()
         return try {
-            keystore.deleteEntry(PROBE_ALIAS)
+            if (!KeystoreCrypto.deleteKey(PROBE_ALIAS)) return false
             val pair = generate(PROBE_ALIAS)
             val raw = rawPublicKey(pair.public.encoded) ?: return false
             val message = "lethe-keystore-probe".toByteArray(Charsets.UTF_8)
@@ -73,12 +73,7 @@ object KeystoreEd25519 {
         } catch (_: Exception) {
             false
         } finally {
-            try {
-                KeystoreCrypto.keyStore().deleteEntry(PROBE_ALIAS)
-            } catch (_: Exception) {
-                // ignore
-            }
+            KeystoreCrypto.deleteKey(PROBE_ALIAS)
         }
     }
 }
-

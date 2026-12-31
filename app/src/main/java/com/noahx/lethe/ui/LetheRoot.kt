@@ -24,12 +24,14 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -37,6 +39,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -116,7 +119,12 @@ fun LetheRoot(viewModel: LetheViewModel = viewModel()) {
         val fatalError = ui.fatalError
         when {
             ui.loading && ui.identity == null -> LoadingScreen()
-            fatalError != null && ui.identity == null -> FatalScreen(fatalError) { viewModel.retryLoad() }
+            fatalError != null && ui.identity == null -> FatalScreen(
+                message = fatalError,
+                onRetry = { viewModel.retryLoad() },
+                onRepairRing = { viewModel.repairRingFromFatal() },
+                onReset = { viewModel.resetIdentityFromFatal() }
+            )
             else -> {
                 val title = when (route) {
                     ROUTE_VAULT -> "Vault"
@@ -363,7 +371,9 @@ private fun LoadingScreen() {
 }
 
 @Composable
-private fun FatalScreen(message: String, onRetry: () -> Unit) {
+private fun FatalScreen(message: String, onRetry: () -> Unit, onRepairRing: () -> Unit, onReset: () -> Unit) {
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
+    var confirmRepair by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxSize().padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -380,11 +390,63 @@ private fun FatalScreen(message: String, onRetry: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "If AndroidKeyStore is temporarily unavailable, lock/unlock the device and retry. The app fails closed rather than falling back to an unencrypted store.",
+            "An existing identity is never rotated automatically on a Keystore or storage error. Retry first. If the problem persists, you may explicitly reset the identity and ring; that permanently replaces this device's key.",
             style = MaterialTheme.typography.bodySmall,
             color = LetheMuted
         )
         Spacer(Modifier.height(18.dp))
         Button(onClick = onRetry, shape = RoundedCornerShape(14.dp)) { Text("Retry") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { confirmRepair = true }, shape = RoundedCornerShape(14.dp)) {
+            Text("Provision new ring for this identity…", color = LetheText)
+        }
+        Spacer(Modifier.height(4.dp))
+        TextButton(onClick = { confirmReset = true }) {
+            Text("Reset identity & ring…", color = LetheRose)
+        }
+    }
+    if (confirmRepair) {
+        AlertDialog(
+            onDismissRequest = { confirmRepair = false },
+            containerColor = LetheSurfaceHigh,
+            title = { Text("Provision a new ring?", color = LetheText) },
+            text = {
+                Text(
+                    "This explicitly replaces the stored ring with a fresh owner id, recovery hash and issuer signature for the same device key. Existing packages are unaffected.",
+                    color = LetheMuted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRepair = false
+                    onRepairRing()
+                }) { Text("Provision", color = LetheTeal) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRepair = false }) { Text("Cancel", color = LetheText) }
+            }
+        )
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            containerColor = LetheSurfaceHigh,
+            title = { Text("Reset device identity?", color = LetheText) },
+            text = {
+                Text(
+                    "This deletes the old AndroidKeyStore identity aliases and creates a new identity and ring. Existing packages keep their own slot keys and sender-key records, but this device's signing identity and ring change permanently. This cannot be undone.",
+                    color = LetheMuted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    onReset()
+                }) { Text("Reset identity", color = LetheRose) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text("Cancel", color = LetheText) }
+            }
+        )
     }
 }

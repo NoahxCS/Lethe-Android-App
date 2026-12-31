@@ -1,6 +1,7 @@
 package com.noahx.lethe.data
 
 import android.content.Context
+import android.util.AtomicFile
 import com.noahx.lethe.core.Crypto
 import com.noahx.lethe.core.Ed25519Signer
 import com.noahx.lethe.core.FileTransfer
@@ -155,6 +156,8 @@ data class ViewOutcome(
     val viewsRemaining: Long,
     val maxViews: Long,
     val keyDestroyed: Boolean,
+    val deletionConfirmed: Boolean = true,
+    val deletionError: String? = null,
     val lastViewedAt: Long
 )
 
@@ -265,7 +268,8 @@ class VaultStore(
             return CreatedPackage(meta, envelope, stats, verifyStats, recoveredHash)
         } catch (e: Exception) {
             verifyDir?.deleteRecursively()
-            slotStore.deleteSlot(input.packageId)
+            // Cleanup must not mask the original failure if Keystore is also unhappy.
+            runCatching { slotStore.deleteSlot(input.packageId) }
             dir.deleteRecursively()
             throw if (e is LetheException) e else LetheException.StorageError("could not seal package: ${e.message}", e)
         }
@@ -292,43 +296,107 @@ class VaultStore(
             null
         }
 
-        // Reconcile slot state (authoritative) and eagerly clean spent/expired slots.
-        slotStore.destroyIfConsumed(meta.id, now)
-        var slot = slotStore.inspect(meta.id)
+        // Reconcile slot state (authoritative) and eagerly clean spent/expired
+        // slots. A cleanup failure is surfaced as ERROR, never hidden and never
+        // converted into a false "key destroyed" state.
+        var maintenanceError: String? = null
+        try {
+            val before = slotStore.inspect(meta.id)
+            when (before.state) {
+                SlotState.AVAILABLE -> {
+                    if (!slotStore.destroyIfConsumed(meta.id, now)) {
+                        maintenanceError = "slot cleanup could not be confirmed; the wrapping key may still exist"
+                    }
+                }
+                SlotState.ERROR -> maintenanceError = before.error ?: "slot state unavailable"
+                SlotState.DESTROYED -> Unit
+            }
+        } catch (e: Exception) {
+            maintenanceError = e.message ?: "slot reconciliation failed"
+        }
+        val slot = slotStore.inspect(meta.id)
         var updated = meta
-        if (slot.exists) {
+        if (slot.state == SlotState.AVAILABLE) {
             if (updated.viewsGranted != slot.views) updated = updated.copy(viewsGranted = slot.views)
             if (updated.keyDestroyed == slot.live) updated = updated.copy(keyDestroyed = !slot.live)
-        } else if (!updated.keyDestroyed) {
+        } else if (slot.state == SlotState.DESTROYED && !updated.keyDestroyed) {
             updated = updated.copy(keyDestroyed = true)
         }
         if (updated != meta) {
             meta = updated
-            writeMeta(meta)
+            try {
+                writeMeta(meta)
+            } catch (e: Exception) {
+                maintenanceError = maintenanceError ?: "could not update package metadata: ${e.message}"
+            }
         }
 
-        val error = slot.error
         val effectiveExpiry = envelope?.policy?.expiresAt ?: meta.expiresAt
-        val status = when {
-            envelope == null -> PackageStatus.ERROR
-            !envelope.verifySignature() -> PackageStatus.TAMPERED
-            envelope.policy.maxViews < 1 -> PackageStatus.ERROR
-            slot.exists && slot.live -> {
-                if (effectiveExpiry != null && now > effectiveExpiry) PackageStatus.EXPIRED
-                else if (slot.views > 0) PackageStatus.PARTIALLY_VIEWED
-                else PackageStatus.SEALED
+        var status: PackageStatus
+        var error: String? = null
+        when {
+            envelope == null -> {
+                status = PackageStatus.ERROR
+                error = "signed envelope missing or unreadable"
             }
-            effectiveExpiry != null && now > effectiveExpiry -> PackageStatus.EXPIRED
-            else -> PackageStatus.DESTROYED
+            !envelope.verifySignature() -> {
+                status = PackageStatus.TAMPERED
+                error = "PCCP envelope signature invalid"
+            }
+            envelope.policy.maxViews < 1 -> {
+                status = PackageStatus.ERROR
+                error = "invalid view policy"
+            }
+            else -> {
+                // M7: list status must not call a payload "Sealed" unless the
+                // envelope is peer-bound, the signed hash matches metadata, and
+                // the ciphertext on disk still hashes to that manifest.
+                val peerKey = try {
+                    meta.senderDevicePubHex.hexToBytes()
+                } catch (_: Exception) {
+                    null
+                }
+                val peerOk = peerKey != null && envelope.senderPub.contentEquals(peerKey)
+                val integrityOk = envelope.checkIntegrityHash(meta.manifestHex)
+                val payload = File(dir, PAYLOAD_FILE)
+                val payloadHash = try {
+                    if (payload.isFile) Transfer.sha256Hex(payload) else null
+                } catch (_: Exception) {
+                    null
+                }
+                val payloadOk = payloadHash != null && payloadHash.equals(meta.manifestHex, ignoreCase = true)
+                status = when {
+                    !peerOk -> PackageStatus.TAMPERED
+                    !integrityOk -> PackageStatus.TAMPERED
+                    !payloadOk -> PackageStatus.TAMPERED
+                    maintenanceError != null -> PackageStatus.ERROR
+                    slot.state == SlotState.ERROR -> PackageStatus.ERROR
+                    slot.state == SlotState.AVAILABLE && slot.live -> {
+                        when {
+                            effectiveExpiry != null && now > effectiveExpiry -> PackageStatus.EXPIRED
+                            slot.views > 0 -> PackageStatus.PARTIALLY_VIEWED
+                            else -> PackageStatus.SEALED
+                        }
+                    }
+                    effectiveExpiry != null && now > effectiveExpiry -> PackageStatus.EXPIRED
+                    else -> PackageStatus.DESTROYED
+                }
+                error = when {
+                    !peerOk -> "envelope sender is not the pinned handshake peer"
+                    !integrityOk -> "signed integrity hash does not match the package manifest"
+                    !payloadOk -> "ciphertext is missing or does not match the signed manifest"
+                    maintenanceError != null -> maintenanceError
+                    slot.state == SlotState.ERROR -> slot.error ?: "slot state unavailable"
+                    else -> null
+                }
+            }
         }
         return PackageSummary(
             meta = meta,
             envelope = envelope,
-            slot = slot.takeIf { it.exists },
+            slot = slot,
             status = status,
-            error = if (status == PackageStatus.ERROR) {
-                error ?: if (envelope == null) "signed envelope missing or unreadable" else "invalid policy"
-            } else error
+            error = error
         )
     }
 
@@ -346,17 +414,30 @@ class VaultStore(
         val envelope = readEnvelope(dir)
         val viewer = viewerId ?: meta.receiverName
 
-        // Expired policy: destroy the key slot even if the caller never listed
-        // the vault first. No key is released; enforcePolicy() still throws.
+        // Verify the PCCP signature BEFORE using any policy value to destroy a
+        // slot. A tampered/unsigned expiry timestamp must never be able to
+        // trigger key deletion.
+        if (!envelope.verifySignature()) {
+            throw LetheException.PolicyError("envelope signature invalid -- policy tampered")
+        }
+
+        // Expired *signed* policy: attempt to destroy the key slot even if the
+        // caller never listed the vault first. No key is released; enforcePolicy
+        // below still throws the policy error. Record destruction only when the
+        // slot store confirms it.
         val policyExpiry = envelope.policy.expiresAt
         if (policyExpiry != null && now > policyExpiry) {
-            try {
-                val expiredSlot = slotStore.loadSlot(packageId, clock = { now })
-                expiredSlot.destroyIfConsumed(now)
-            } catch (_: Exception) {
-                // Missing slot means the key is already erased.
+            val confirmed = try {
+                slotStore.destroyForPolicyExpiry(packageId)
+            } catch (e: Exception) {
+                log("ERROR", "Expired package $packageId: slot cleanup failed and was left for retry: ${e.message}")
+                false
             }
-            markSlotGone(meta)
+            if (confirmed) {
+                markSlotGone(meta)
+            } else {
+                log("ERROR", "Expired package $packageId: key destruction could not be confirmed; not marking it destroyed")
+            }
         }
 
         // 1. Signed envelope gate (signature, expiry, recipient, view-limit sanity).
@@ -407,18 +488,24 @@ class VaultStore(
                 expectedManifestHex = meta.manifestHex
             )
             wipe(key)
-            slot.destroyIfConsumed(now)
+            val deletionConfirmed = slot.destroyIfConsumed(now)
+            val deletionError = if (deletionConfirmed) null else
+                "Keystore wrapping-key deletion could not be confirmed; erasure is NOT complete. The slot was left for retry."
             val newMeta = meta.copy(
                 viewsGranted = slot.views,
-                keyDestroyed = !slot.live,
+                keyDestroyed = deletionConfirmed && !slot.live,
                 lastViewedAt = now
             )
             writeMeta(newMeta)
-            log(
-                "INFO",
-                "Package $packageId view ${slot.views}/${slot.maxViews} delivered; " +
-                    if (slot.live) "slot still live" else "key destroyed immediately, wrapped slot removed"
-            )
+            if (deletionConfirmed) {
+                log(
+                    "INFO",
+                    "Package $packageId view ${slot.views}/${slot.maxViews} delivered; " +
+                        if (slot.live) "slot still live" else "key destruction confirmed immediately, wrapped slot removed"
+                )
+            } else {
+                log("ERROR", "Package $packageId view delivered, but key destruction was NOT confirmed; erasure must not be claimed. ${deletionError}")
+            }
             return ViewOutcome(
                 meta = newMeta,
                 envelope = envelope,
@@ -427,13 +514,15 @@ class VaultStore(
                 stats = stats,
                 viewsRemaining = slot.viewsRemaining,
                 maxViews = slot.maxViews,
-                keyDestroyed = !slot.live,
+                keyDestroyed = deletionConfirmed && !slot.live,
+                deletionConfirmed = deletionConfirmed,
+                deletionError = deletionError,
                 lastViewedAt = now
             )
         } catch (e: Exception) {
             wipe(key)
-            slot.destroyIfConsumed(now)
-            writeMeta(meta.copy(viewsGranted = slot.views, keyDestroyed = !slot.live))
+            val confirmed = slot.destroyIfConsumed(now)
+            writeMeta(meta.copy(viewsGranted = slot.views, keyDestroyed = confirmed && !slot.live))
             openedDir.deleteRecursively()
             log("WARN", "Package $packageId view failed after key consumption: ${e.message}")
             throw e
@@ -478,6 +567,8 @@ class VaultStore(
     /** Clear decrypted cache copies from previous sessions at app start. */
     fun clearOpenedCache() {
         openedRoot.deleteRecursively()
+        File(cacheDir, "stage").deleteRecursively()
+        File(cacheDir, "lethe-verify").deleteRecursively()
     }
 
     fun readEnvelope(packageId: String): SignedEnvelope = readEnvelope(dirFor(packageId))
@@ -511,16 +602,13 @@ class VaultStore(
 
     private fun writeTextAtomic(file: File, text: String) {
         file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, ".${file.name}.tmp-${Crypto.randomBytes(6).toHex()}")
+        val atomic = AtomicFile(file)
+        val out = atomic.startWrite()
         try {
-            temp.writeText(text, StandardCharsets.UTF_8)
-            if (file.exists() && !file.delete()) throw java.io.IOException("cannot replace ${file.name}")
-            if (!temp.renameTo(file)) throw java.io.IOException("cannot move ${file.name} into place")
+            out.write(text.toByteArray(StandardCharsets.UTF_8))
+            atomic.finishWrite(out)
         } catch (e: Exception) {
-            try {
-                temp.delete()
-            } catch (_: Exception) {
-            }
+            atomic.failWrite(out)
             throw e
         }
     }

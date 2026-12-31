@@ -67,9 +67,20 @@ class AppContainer(context: Context) {
 
     @Synchronized
     fun resetRing(): DeviceState {
-        val current = device()
-        val ring = ringStore.reset(current.identity)
-        val state = current.copy(ring = ring)
+        return repairRing()
+    }
+
+    /**
+     * Explicit ring replacement for the existing identity. This can run when
+     * device() is failing because the stored ring is invalid/tampered; it does
+     * not silently replace rings on normal loads.
+     */
+    @Synchronized
+    fun repairRing(): DeviceState {
+        val identity = identityStore.loadOrCreate()
+        val ring = ringStore.reset(identity)
+        vaultStore.clearOpenedCache()
+        val state = DeviceState(identity, ring)
         cachedDevice = state
         devLog.add("WARN", "device", "Ring re-provisioned for the existing device identity (new owner id and issuer signature).")
         return state
@@ -79,6 +90,7 @@ class AppContainer(context: Context) {
     fun resetIdentity(): DeviceState {
         val identity = identityStore.reset()
         val ring = ringStore.reset(identity)
+        vaultStore.clearOpenedCache()
         replayStore.clear()
         val state = DeviceState(identity, ring)
         cachedDevice = state
@@ -97,4 +109,3 @@ class AppContainer(context: Context) {
         )
     }
 }
-

@@ -51,9 +51,11 @@ class DeviceIdentity(
  * Mode selection is fixed on first launch: AndroidKeyStore Ed25519 is used
  * only on API 33+ when a generate/sign/raw-verify probe succeeds; otherwise a
  * software seed wrapped by a non-exportable Keystore AES-256-GCM key is used.
- * If the backing key is lost (e.g. Keystore reset while prefs survive), a new
- * identity is generated with a loud warning and the ring is re-provisioned;
- * we never silently present the old device key as valid.
+ * An existing identity is never silently rotated on a load or Keystore error.
+ * If the backing key is unavailable or missing while identity metadata exists,
+ * loadOrCreate() throws IdentityError and the UI offers Retry plus an explicit
+ * "Reset identity & ring" action. A new identity is auto-created only on first
+ * launch (or after the user confirms that reset).
  */
 class IdentityStore(
     private val context: Context,
@@ -63,25 +65,39 @@ class IdentityStore(
 
     @Synchronized
     fun loadOrCreate(): DeviceIdentity {
-        loadExisting()?.let { return it }
-        if (prefs.contains(KEY_MODE)) {
-            log("WARN", "Device identity: backing key was unavailable. Generating a new identity; the old ring is invalid and will be re-provisioned.")
+        if (!prefs.contains(KEY_MODE)) return createFresh()
+        val existing = try {
+            loadExisting()
+        } catch (e: Exception) {
+            log("ERROR", "Device identity load failed; identity was NOT rotated: ${e.message ?: e::class.java.simpleName}")
+            throw LetheException.IdentityError(
+                "The existing device identity could not be loaded (${e.message ?: e::class.java.simpleName}). Nothing was rotated. Retry; if the problem persists, reset the identity explicitly.",
+                e
+            )
         }
-        return createFresh()
+        return existing ?: throw LetheException.IdentityError(
+            "Device identity metadata exists, but its backing key or public key is missing or inconsistent. Nothing was rotated. Retry; if the problem persists, reset the identity explicitly."
+        )
     }
 
     @Synchronized
     fun reset(): DeviceIdentity {
-        KeystoreCrypto.deleteKey(ALIAS_ED25519)
-        KeystoreCrypto.deleteKey(ALIAS_WRAP)
-        prefs.edit()
+        val deletedEd = KeystoreCrypto.deleteKey(ALIAS_ED25519)
+        val deletedWrap = KeystoreCrypto.deleteKey(ALIAS_WRAP)
+        if (!deletedEd || !deletedWrap) {
+            throw LetheException.IdentityError(
+                "Could not confirm deletion of the old AndroidKeyStore identity keys; rotation aborted and the old identity was left in place."
+            )
+        }
+        val committed = prefs.edit()
             .remove(KEY_MODE)
             .remove(KEY_UID)
             .remove(KEY_PUB)
             .remove(KEY_CREATED)
             .remove(KEY_SECURITY)
             .remove(KEY_WRAPPED)
-            .apply()
+            .commit()
+        if (!committed) throw LetheException.IdentityError("Could not clear identity metadata; rotation aborted.")
         log("WARN", "Device identity reset requested: old private key deleted, new identity being created.")
         return createFresh()
     }
@@ -89,7 +105,7 @@ class IdentityStore(
     @Synchronized
     fun rename(newName: String): DeviceIdentity {
         val clean = sanitizeName(newName)
-        prefs.edit().putString(KEY_NAME, clean).apply()
+        check(prefs.edit().putString(KEY_NAME, clean).commit()) { "could not save device name" }
         return loadOrCreate()
     }
 
@@ -101,20 +117,14 @@ class IdentityStore(
         val uid = prefs.getString(KEY_UID, null) ?: return null
         val pubHex = prefs.getString(KEY_PUB, null) ?: return null
         val createdAt = prefs.getLong(KEY_CREATED, 0L).takeIf { it > 0 } ?: return null
-        val security = prefs.getString(KEY_SECURITY, null) ?: "unknown"
         val expectedPub = try {
             hexToBytes(pubHex)
-        } catch (_: Exception) {
-            return null
-        }
-        return try {
-            when (mode) {
-                KeyMode.KEYSTORE_ED25519 -> loadKeystoreIdentity(name, uid, expectedPub, security, createdAt)
-                KeyMode.WRAPPED_SOFTWARE -> loadWrappedIdentity(name, uid, expectedPub, createdAt)
-            }
         } catch (e: Exception) {
-            log("WARN", "Device identity load failed (${e.message ?: e::class.java.simpleName}). It will be replaced.")
-            null
+            throw LetheException.IdentityError("Stored identity public key is malformed", e)
+        }
+        return when (mode) {
+            KeyMode.KEYSTORE_ED25519 -> loadKeystoreIdentity(name, uid, expectedPub, createdAt)
+            KeyMode.WRAPPED_SOFTWARE -> loadWrappedIdentity(name, uid, expectedPub, createdAt)
         }
     }
 
@@ -122,22 +132,22 @@ class IdentityStore(
         name: String,
         uid: String,
         expectedPub: ByteArray,
-        security: String,
         createdAt: Long
     ): DeviceIdentity? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            throw LetheException.IdentityError("This identity was created with AndroidKeyStore Ed25519 (API 33+) and cannot be loaded on this older OS.")
+        }
+        if (!KeystoreCrypto.containsKeyStrict(ALIAS_ED25519)) return null
         val keystore = KeystoreCrypto.keyStore()
         val privateKey = keystore.getKey(ALIAS_ED25519, null) as? PrivateKey ?: return null
         val certificate = keystore.getCertificate(ALIAS_ED25519) ?: return null
         val raw = KeystoreEd25519.rawPublicKey(certificate.publicKey.encoded) ?: return null
         if (!raw.contentEquals(expectedPub)) return null
         val probe = "lethe-identity-load-probe".toByteArray(Charsets.UTF_8)
-        val signature = try {
-            KeystoreEd25519.sign(privateKey, probe)
-        } catch (_: Exception) {
-            return null
+        val signature = KeystoreEd25519.sign(privateKey, probe)
+        if (!Crypto.ed25519Verify(raw, probe, signature)) {
+            throw LetheException.IdentityError("AndroidKeyStore identity self-test failed; refusing to use this key.")
         }
-        if (!Crypto.ed25519Verify(raw, probe, signature)) return null
         val level = KeystoreCrypto.securityLevelOf(privateKey)
         return DeviceIdentity(
             name = name,
@@ -158,15 +168,19 @@ class IdentityStore(
     ): DeviceIdentity? {
         val encoded = prefs.getString(KEY_WRAPPED, null) ?: return null
         val wrapped = Base64.getDecoder().decode(encoded)
-        if (!KeystoreCrypto.hasKey(ALIAS_WRAP)) return null
+        if (!KeystoreCrypto.containsKeyStrict(ALIAS_WRAP)) return null
         val seed = KeystoreCrypto.unwrap(ALIAS_WRAP, wrapped)
         val raw = try {
-            if (seed.size != Crypto.ED25519_KEY_BYTES) return null
+            if (seed.size != Crypto.ED25519_KEY_BYTES) {
+                throw LetheException.IdentityError("Unwrapped identity seed has the wrong length")
+            }
             Crypto.ed25519PublicFromSeed(seed)
         } finally {
             wipe(seed)
         }
-        if (!raw.contentEquals(expectedPub)) return null
+        if (!raw.contentEquals(expectedPub)) {
+            throw LetheException.IdentityError("Unwrapped identity does not match the stored public key")
+        }
         return DeviceIdentity(
             name = name,
             uidHex = uid,
@@ -194,7 +208,9 @@ class IdentityStore(
         // Prefer a non-exportable Keystore Ed25519 key on API 33+ after a probe.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && KeystoreEd25519.probe()) {
             try {
-                KeystoreCrypto.deleteKey(ALIAS_ED25519)
+                if (!KeystoreCrypto.deleteKey(ALIAS_ED25519)) {
+                    throw LetheException.IdentityError("Could not clear the old Keystore Ed25519 alias")
+                }
                 val pair = KeystoreEd25519.generate(ALIAS_ED25519)
                 val raw = KeystoreEd25519.rawPublicKey(pair.public.encoded)
                     ?: throw LetheException.IdentityError("Keystore returned a non-Ed25519 public key")
@@ -222,8 +238,9 @@ class IdentityStore(
         }
 
         // Fallback: software seed wrapped under a non-exportable Keystore AES key.
-        KeystoreCrypto.deleteKey(ALIAS_ED25519)
-        KeystoreCrypto.deleteKey(ALIAS_WRAP)
+        if (!KeystoreCrypto.deleteKey(ALIAS_ED25519) || !KeystoreCrypto.deleteKey(ALIAS_WRAP)) {
+            throw LetheException.IdentityError("Could not clear old AndroidKeyStore identity aliases; refusing to create a new identity.")
+        }
         val seed = Crypto.generateEd25519Seed()
         seedForWipe = seed
         try {
@@ -273,7 +290,9 @@ class IdentityStore(
         } else {
             editor.remove(KEY_WRAPPED)
         }
-        editor.apply()
+        if (!editor.commit()) {
+            throw LetheException.IdentityError("Could not persist the new identity metadata atomically")
+        }
     }
 
     private fun sanitizeName(value: String): String {
@@ -303,4 +322,3 @@ class IdentityStore(
         private const val ALIAS_WRAP = "lethe.identity.wrap.v1"
     }
 }
-

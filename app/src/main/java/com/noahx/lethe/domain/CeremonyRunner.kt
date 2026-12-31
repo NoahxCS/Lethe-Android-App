@@ -332,7 +332,7 @@ class CeremonyRunner(
                     "Signature" to "PCCP envelope signature verified; policy edits break the seal",
                     "Sender binding" to "envelope sender_pub == the device key authenticated in Tap1/Tap2",
                     "Integrity" to "signed sha256:${created.meta.manifestHex.take(20)}… == ciphertext manifest",
-                    "KeySlot" to "armed for ${policy.maxViews} view(s); wrapped under per-package AndroidKeyStore AES-256-GCM key"
+                    "KeySlot" to "armed for ${policy.maxViews} view(s); wrapped under per-package AndroidKeyStore AES-256-GCM key (hardware level not assumed)"
                 ),
                 if (verifyDoneAt > 0) (p8End - verifyDoneAt) / 1_000_000L else 0L
             )

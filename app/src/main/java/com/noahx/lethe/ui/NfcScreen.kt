@@ -1,6 +1,12 @@
 package com.noahx.lethe.ui
 
+import android.content.Context
+import android.content.Intent
 import android.nfc.NfcAdapter
+import android.nfc.NfcManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -38,9 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.noahx.lethe.core.Ring
 import com.noahx.lethe.core.toHex
 import com.noahx.lethe.data.NfcRing
@@ -59,6 +68,49 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 enum class NfcMode { READ, WRITE }
 
+data class NfcState(val adapter: NfcAdapter?, val enabled: Boolean)
+
+/** Adapter existence + enabled state, refreshed whenever the screen resumes. */
+@Composable
+fun rememberNfcState(): NfcState {
+    val context = LocalContext.current
+    val adapter = remember(context) {
+        (context.getSystemService(Context.NFC_SERVICE) as? NfcManager)?.defaultAdapter
+    }
+    var enabled by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, adapter) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                enabled = try {
+                    adapter?.isEnabled == true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        enabled = try {
+            adapter?.isEnabled == true
+        } catch (_: Exception) {
+            false
+        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return NfcState(adapter, enabled)
+}
+
+fun openNfcSettings(context: Context) {
+    try {
+        context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
+    } catch (_: Exception) {
+        try {
+            context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        } catch (_: Exception) {
+        }
+    }
+}
+
 /**
  * Real NDEF read/write UI for the static 128-byte ring image.
  *
@@ -76,9 +128,9 @@ fun NfcRingScreen(
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
-    val adapter = remember(context) {
-        (context.getSystemService(android.content.Context.NFC_SERVICE) as? android.nfc.NfcManager)?.defaultAdapter
-    }
+    val nfcState = rememberNfcState()
+    val adapter = nfcState.adapter
+    val nfcOn = nfcState.enabled
     val scope = rememberCoroutineScope()
     val busy = remember { AtomicBoolean(false) }
     var instruction by remember(mode) {
@@ -92,8 +144,8 @@ fun NfcRingScreen(
 
     BackHandler(onBack = onBack)
 
-    DisposableEffect(activity, adapter, mode) {
-        if (activity == null || adapter == null) {
+    DisposableEffect(activity, adapter, mode, nfcOn) {
+        if (activity == null || adapter == null || !nfcOn) {
             onDispose { }
         } else {
             val callback = NfcAdapter.ReaderCallback { tag ->
@@ -122,9 +174,9 @@ fun NfcRingScreen(
                             onLog("INFO", "NFC ring read: issuer seal verified, owner ${result.ownerId.toHex().take(16)}… (${if (scannedIsThisDevice == true) "this device" else "another device"})")
                         } else {
                             success = true
-                            detail = "Wrote ${result.pack().size} B as one NDEF MIME record (${Ring.NDEF_MIME_TYPE}). Keep the tag steady; verify it from the Device screen with Read."
-                            instruction = "Ring written. Close this screen and use Read a ring to verify it."
-                            onLog("INFO", "NFC ring written: 128-byte NDEF MIME record ${Ring.NDEF_MIME_TYPE}")
+                            detail = "Wrote ${result.pack().size} B as one NDEF MIME record (${Ring.NDEF_MIME_TYPE}) and verified it by read-back: owner ${result.ownerId.toHex().take(16)}…, issuer seal valid."
+                            instruction = "Ring written and read-back verified. Close this screen."
+                            onLog("INFO", "NFC ring written and read-back verified: 128-byte NDEF MIME record ${Ring.NDEF_MIME_TYPE}")
                         }
                     } catch (e: Exception) {
                         success = false
@@ -132,17 +184,25 @@ fun NfcRingScreen(
                         instruction = "That tap did not complete. Hold the ring steady and try again."
                         onLog("WARN", "NFC ${if (mode == NfcMode.WRITE) "write" else "read"} failed: ${e.message}")
                     } finally {
+                        try {
+                            adapter.ignore(tag, 800, null, Handler(Looper.getMainLooper()))
+                        } catch (_: Exception) {
+                        }
                         busyNow = false
                         busy.set(false)
                     }
                 }
             }
-            adapter.enableReaderMode(
-                activity,
-                callback,
-                NfcAdapter.FLAG_READER_NFC_A,
-                null
-            )
+            try {
+                adapter.enableReaderMode(
+                    activity,
+                    callback,
+                    NfcAdapter.FLAG_READER_NFC_A,
+                    null
+                )
+            } catch (e: Exception) {
+                onLog("ERROR", "NFC reader mode could not be enabled: ${e.message}")
+            }
             onDispose {
                 try {
                     adapter.disableReaderMode(activity)
@@ -178,6 +238,21 @@ fun NfcRingScreen(
                         Icon(Icons.Rounded.Nfc, contentDescription = null, tint = LetheAmber, modifier = Modifier.size(22.dp))
                         Text("No NFC reader is available on this device. This is expected on the emulator; ring provisioning over NFC needs a physical NFC-capable phone and an NTAG215 tag.", style = MaterialTheme.typography.bodyMedium, color = LetheText)
                     }
+                }
+            }
+        } else if (!nfcOn) {
+            item(key = "nfc-off") {
+                LetheCard(containerColor = LetheAmber.copy(alpha = 0.07f), borderColor = LetheAmber.copy(alpha = 0.4f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Rounded.Nfc, contentDescription = null, tint = LetheAmber, modifier = Modifier.size(22.dp))
+                        Text("NFC is turned off. Enable it in system settings, then come back; reader mode starts again when this screen resumes.", style = MaterialTheme.typography.bodyMedium, color = LetheText)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { openNfcSettings(context) },
+                        shape = RoundedCornerShape(13.dp),
+                        border = BorderStroke(1.dp, LetheAmber.copy(alpha = 0.55f))
+                    ) { Text("Open NFC settings", color = LetheAmber) }
                 }
             }
         } else {

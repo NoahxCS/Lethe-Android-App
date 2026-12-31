@@ -83,11 +83,19 @@ class KeySlot(
         }
         val now = nowOverride ?: clock()
         if (expiresAt != null && now > expiresAt) {
-            destroy()
+            if (!destroy()) {
+                throw LetheException.StorageError(
+                    "policy expired, but key destruction could not be confirmed; slot left for retry"
+                )
+            }
             throw LetheException.AccessError("policy expired -- $ACCESS_DENIED")
         }
         if (views >= maxViews) {
-            destroy()
+            if (!destroy()) {
+                throw LetheException.StorageError(
+                    "view budget exhausted, but key destruction could not be confirmed; slot left for retry"
+                )
+            }
             throw LetheException.AccessError(ACCESS_DENIED)
         }
         views += 1
@@ -101,28 +109,30 @@ class KeySlot(
      * of waiting for the next tryView() attempt. Core tryView() remains lazy.
      */
     @Synchronized
-    fun destroyIfConsumed(nowOverride: Long? = null) {
-        if (!live) return
+    fun destroyIfConsumed(nowOverride: Long? = null): Boolean {
+        if (!live) return true
         val now = nowOverride ?: clock()
         val expired = expiresAt != null && now > expiresAt
-        if (views >= maxViews || expired) destroy()
+        return if (views >= maxViews || expired) destroy() else true
     }
 
     /**
      * Wipe the in-memory key, then hand off to the host to overwrite/unlink
-     * its persisted copy. Idempotent. The ciphertext may remain: it is noise.
+     * its persisted copy. Returns true only if the host reports that persisted
+     * key destruction was confirmed. A false result means callers must NOT
+     * claim the key was destroyed; the slot remains for retry.
      */
     @Synchronized
-    fun destroy() {
+    fun destroy(): Boolean {
         if (keyBytes.isNotEmpty()) {
             wipe(keyBytes)
             keyBytes = ByteArray(0)
         }
-        try {
+        return try {
             onDestroy()
+            true
         } catch (_: Exception) {
-            // Destruction is best-effort at the storage boundary; the in-memory
-            // key is already gone. The host is responsible for zeroing/unlinking.
+            false
         }
     }
 

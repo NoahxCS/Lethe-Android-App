@@ -9,6 +9,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Phase 6/7 AEAD flight.
@@ -352,12 +355,15 @@ object FileTransfer {
         File(target.parentFile, ".${target.name}.tmp-${Crypto.randomBytes(6).toHex()}")
 
     private fun replace(temp: File, target: File) {
-        if (target.exists() && !target.delete()) {
-            throw IOException("could not replace ${target.name}")
-        }
-        if (!temp.renameTo(target)) {
-            throw IOException("could not move verified file into place")
+        try {
+            Files.move(
+                temp.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 }
-

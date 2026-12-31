@@ -11,7 +11,9 @@ import com.noahx.lethe.data.CreatePackageInput
 import com.noahx.lethe.data.KeystoreCrypto
 import com.noahx.lethe.data.PackageStatus
 import com.noahx.lethe.data.SealedKeySlotStore
+import com.noahx.lethe.data.SlotState
 import com.noahx.lethe.data.VaultStore
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -65,7 +67,7 @@ class VaultIntegrationTest {
         val id = UUID.randomUUID().toString()
         val (source, _) = create(vault, id, maxViews = 1, plaintext = "one view only")
         try {
-            assertTrue("slot wrapping key should exist before the view", KeystoreCrypto.hasKey("lethe.slot.$id"))
+            assertTrue("slot wrapping key should exist before the view", KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
             val outcome = vault.viewPackage(id)
             assertTrue(outcome.previewText?.contains("one view only") == true)
             assertEquals(1L, outcome.meta.viewsGranted)
@@ -74,7 +76,7 @@ class VaultIntegrationTest {
             assertNotNull(outcome.openedFile)
             assertTrue(File(outcome.openedFile!!).isFile)
 
-            assertFalse("Keystore wrapping key must be deleted after the final view", KeystoreCrypto.hasKey("lethe.slot.$id"))
+            assertFalse("Keystore wrapping key must be deleted after the final view", KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
             assertFalse("Slot file must be unlinked after the final view", File(context.noBackupFilesDir, "slots/$id.slot").exists())
             assertTrue("Ciphertext must remain as noise", File(context.noBackupFilesDir, "packages/$id/payload.enc").isFile)
 
@@ -97,13 +99,13 @@ class VaultIntegrationTest {
             val first = vault.viewPackage(id)
             assertFalse(first.keyDestroyed)
             assertEquals(1L, first.viewsRemaining)
-            assertTrue(KeystoreCrypto.hasKey("lethe.slot.$id"))
+            assertTrue(KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
             assertEquals(PackageStatus.PARTIALLY_VIEWED, vault.listPackages().first { it.meta.id == id }.status)
 
             val second = vault.viewPackage(id)
             assertTrue(second.keyDestroyed)
             assertEquals(0L, second.viewsRemaining)
-            assertFalse(KeystoreCrypto.hasKey("lethe.slot.$id"))
+            assertFalse(KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
 
             val denied = assertThrows(LetheException.AccessError::class.java) { vault.viewPackage(id) }
             assertEquals("Access denied. Cryptographic key has been destroyed.", denied.message)
@@ -119,10 +121,10 @@ class VaultIntegrationTest {
         val id = UUID.randomUUID().toString()
         val (source, _) = create(vault, id, maxViews = 1, expiresAt = now - 5, plaintext = "already expired")
         try {
-            assertTrue(KeystoreCrypto.hasKey("lethe.slot.$id"))
+            assertTrue(KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
             val expired = assertThrows(LetheException.PolicyError::class.java) { vault.viewPackage(id) }
             assertTrue(expired.message?.contains("expired") == true)
-            assertFalse("expired slot's wrapping key must be destroyed by the app-layer expiry cleanup", KeystoreCrypto.hasKey("lethe.slot.$id"))
+            assertFalse("expired slot's wrapping key must be destroyed by the app-layer expiry cleanup", KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
             val summary = vault.listPackages().first { it.meta.id == id }
             assertEquals(PackageStatus.EXPIRED, summary.status)
         } finally {
@@ -143,7 +145,7 @@ class VaultIntegrationTest {
             payload.writeBytes(bytes)
             val failure = assertThrows(LetheException.TransferError::class.java) { vault.viewPackage(id) }
             assertTrue(failure.message?.contains("manifest") == true || failure.message?.contains("tag") == true)
-            assertFalse("final view budget was consumed before decryption failed", KeystoreCrypto.hasKey("lethe.slot.$id"))
+            assertFalse("final view budget was consumed before decryption failed", KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
             val denied = assertThrows(LetheException.AccessError::class.java) { vault.viewPackage(id) }
             assertEquals("Access denied. Cryptographic key has been destroyed.", denied.message)
         } finally {
@@ -158,12 +160,125 @@ class VaultIntegrationTest {
         val id = UUID.randomUUID().toString()
         val (source, _) = create(vault, id, maxViews = 1, plaintext = "delete me")
         try {
-            assertTrue(KeystoreCrypto.hasKey("lethe.slot.$id"))
+            assertTrue(KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
             vault.deletePackage(id)
-            assertFalse(KeystoreCrypto.hasKey("lethe.slot.$id"))
+            assertFalse(KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
             assertFalse(File(context.noBackupFilesDir, "packages/$id").exists())
             assertFalse(File(context.noBackupFilesDir, "slots/$id.slot").exists())
             assertTrue(vault.listPackages().none { it.meta.id == id })
+        } finally {
+            vault.deletePackage(id)
+            source.delete()
+        }
+    }
+
+    @Test
+    fun tamperedUnsignedExpiryCannotDestroyTheSlot() {
+        val vault = VaultStore(context, SealedKeySlotStore(context))
+        val id = UUID.randomUUID().toString()
+        val (source, _) = create(vault, id, maxViews = 1, plaintext = "unsigned expiry must not erase")
+        try {
+            val envelopeFile = File(context.noBackupFilesDir, "packages/$id/envelope.json")
+            val obj = JSONObject(envelopeFile.readText())
+            obj.getJSONObject("policy").put("expires_at", now - 60)
+            envelopeFile.writeText(obj.toString(2))
+
+            val failure = assertThrows(LetheException.PolicyError::class.java) { vault.viewPackage(id) }
+            assertTrue(failure.message?.contains("policy tampered") == true)
+            assertTrue("a tampered expiry must not cause key deletion", KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
+            val summary = vault.listPackages().first { it.meta.id == id }
+            assertEquals(PackageStatus.TAMPERED, summary.status)
+            assertEquals(SlotState.AVAILABLE, summary.slot?.state)
+            assertTrue(summary.slot?.live == true)
+        } finally {
+            vault.deletePackage(id)
+            source.delete()
+        }
+    }
+
+    @Test
+    fun tamperedPeerRecordAndManifestAreRejectedBeforeSlotUse() {
+        val vault = VaultStore(context, SealedKeySlotStore(context))
+        val id = UUID.randomUUID().toString()
+        val (source, _) = create(vault, id, maxViews = 1, plaintext = "peer binding")
+        try {
+            val metaFile = File(context.noBackupFilesDir, "packages/$id/meta.json")
+            val obj = JSONObject(metaFile.readText())
+            obj.put("sender_device_pub_hex", Crypto.randomBytes(32).joinToString("") { "%02x".format(it) })
+            metaFile.writeText(obj.toString(2))
+
+            val summary = vault.listPackages().first { it.meta.id == id }
+            assertEquals(PackageStatus.TAMPERED, summary.status)
+            assertTrue(summary.error?.contains("peer") == true)
+            val failure = assertThrows(LetheException.PolicyError::class.java) { vault.viewPackage(id) }
+            assertTrue(failure.message?.contains("authenticated handshake peer") == true)
+            assertTrue("binding failure must happen before slot/key release", KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
+        } finally {
+            vault.deletePackage(id)
+            source.delete()
+        }
+    }
+
+    @Test
+    fun missingSlotFileWithLiveWrappingKeyIsLeftForRetryNotDestroyed() {
+        val vault = VaultStore(context, SealedKeySlotStore(context))
+        val id = UUID.randomUUID().toString()
+        val (source, _) = create(vault, id, maxViews = 1, plaintext = "missing slot file")
+        try {
+            val slotFile = File(context.noBackupFilesDir, "slots/$id.slot")
+            assertTrue(slotFile.isFile)
+            assertTrue(slotFile.delete())
+
+            val failure = assertThrows(LetheException.StorageError::class.java) { vault.viewPackage(id) }
+            assertTrue(failure.message?.contains("missing while its wrapping key") == true)
+            assertTrue("transient missing file must not delete the wrapping key", KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
+            val summary = vault.listPackages().first { it.meta.id == id }
+            assertEquals(PackageStatus.ERROR, summary.status)
+            assertEquals(SlotState.ERROR, summary.slot?.state)
+            assertTrue(KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
+        } finally {
+            vault.deletePackage(id)
+            source.delete()
+        }
+    }
+
+    @Test
+    fun clearingPlaintextCacheRemovesOpenedStageAndVerificationDirs() {
+        val vault = VaultStore(context, SealedKeySlotStore(context))
+        val opened = File(context.cacheDir, "opened/cache-test/plain.txt").apply {
+            parentFile?.mkdirs()
+            writeText("opened plaintext")
+        }
+        val stage = File(context.cacheDir, "stage/cache-test/source.txt").apply {
+            parentFile?.mkdirs()
+            writeText("staged plaintext")
+        }
+        val verify = File(context.cacheDir, "lethe-verify/cache-test/roundtrip.bin").apply {
+            parentFile?.mkdirs()
+            writeText("verification plaintext")
+        }
+        vault.clearOpenedCache()
+        assertFalse("opened cache must be cleared", opened.exists())
+        assertFalse("stage cache must be cleared", stage.exists())
+        assertFalse("phase-7 verification cache must be cleared", verify.exists())
+    }
+
+    @Test
+    fun metadataManifestTamperIsRejectedBeforeSlotUse() {
+        val vault = VaultStore(context, SealedKeySlotStore(context))
+        val id = UUID.randomUUID().toString()
+        val (source, _) = create(vault, id, maxViews = 1, plaintext = "manifest binding")
+        try {
+            val metaFile = File(context.noBackupFilesDir, "packages/$id/meta.json")
+            val obj = JSONObject(metaFile.readText())
+            obj.put("manifest_hex", Crypto.randomBytes(32).joinToString("") { "%02x".format(it) })
+            metaFile.writeText(obj.toString(2))
+
+            val summary = vault.listPackages().first { it.meta.id == id }
+            assertEquals(PackageStatus.TAMPERED, summary.status)
+            val failure = assertThrows(LetheException.PolicyError::class.java) { vault.viewPackage(id) }
+            assertTrue(failure.message?.contains("signed integrity hash") == true)
+            assertTrue(KeystoreCrypto.containsKeyStrict("lethe.slot.$id"))
         } finally {
             vault.deletePackage(id)
             source.delete()

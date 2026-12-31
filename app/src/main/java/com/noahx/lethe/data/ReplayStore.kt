@@ -14,7 +14,7 @@ class ReplayStore(context: Context) {
         prefs.getString(KEY, "")?.split(',' )?.filter { it.isNotEmpty() }?.takeLast(128) ?: emptyList()
 
     fun save(nonces: List<String>) {
-        prefs.edit().putString(KEY, nonces.takeLast(128).joinToString(",")).apply()
+        prefs.edit().putString(KEY, nonces.takeLast(128).joinToString(",")).commit()
     }
 
     fun clear() {
@@ -25,4 +25,3 @@ class ReplayStore(context: Context) {
         private const val KEY = "alpha_replay_nonces"
     }
 }
-

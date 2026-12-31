@@ -43,6 +43,7 @@ fun ViewOutcomeCard(
     modifier: Modifier = Modifier,
     onOpenExternal: (() -> Unit)? = null
 ) {
+    val cleanupPending = !outcome.deletionConfirmed
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = LetheTeal.copy(alpha = 0.07f),
@@ -64,8 +65,8 @@ fun ViewOutcomeCard(
                     )
                 }
                 StatusChip(
-                    if (outcome.keyDestroyed) "Key destroyed" else "${outcome.viewsRemaining} left",
-                    if (outcome.keyDestroyed) LetheAmber else LetheBlue,
+                    if (cleanupPending) "Cleanup pending" else if (outcome.keyDestroyed) "Key destroyed" else "${outcome.viewsRemaining} left",
+                    if (cleanupPending) LetheRose else if (outcome.keyDestroyed) LetheAmber else LetheBlue,
                     icon = Icons.Rounded.Lock
                 )
             }
@@ -86,6 +87,23 @@ fun ViewOutcomeCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = LetheMuted
             )
+            if (cleanupPending) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    color = LetheRose.copy(alpha = 0.1f),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, LetheRose.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        outcome.deletionError
+                            ?: "Key deletion could not be confirmed; erasure is NOT complete. Retry cleanup before claiming the key was destroyed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LetheText,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
             if (onOpenExternal != null && outcome.openedFile != null) {
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(

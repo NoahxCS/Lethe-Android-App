@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.noahx.lethe.data.PackageStatus
+import com.noahx.lethe.data.SlotState
 import com.noahx.lethe.domain.CeremonyRunner
 import com.noahx.lethe.domain.PhaseResult
 import com.noahx.lethe.domain.PhaseStatus
@@ -338,7 +339,7 @@ private fun ResultContent(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (success) {
-                        "AES-256-GCM flight verified, signed policy applied, and a wrapped key slot created for ${ceremony.displayName ?: "the package"}. ${if (ceremony.keyFingerprint != null) "Session key fingerprint ${ceremony.keyFingerprint}…" else ""} Phase 9 is waiting for your one permitted view."
+                        "AES-256-GCM flight verified, signed policy applied, and a wrapped key slot created for ${ceremony.displayName ?: "the package"}. ${if (ceremony.keyFingerprint != null) "Session key fingerprint ${ceremony.keyFingerprint}…" else ""} Phase 9 is waiting for its first permitted view; the final permitted view destroys the key."
                     } else {
                         "Nothing was sealed. ${ceremony.error ?: "The protocol rejected the ceremony."} Rejections are the protocol working as intended; reset the developer knobs or try again."
                     },
@@ -487,8 +488,11 @@ private fun PhaseNineCard(
     val open = ui.open?.takeIf { it.packageId == packageId }
     val outcome = open?.outcome
     val keyDestroyed = outcome?.keyDestroyed == true || summary?.status == PackageStatus.DESTROYED
+    val remainingViews = summary?.slot?.let { if (it.state == SlotState.AVAILABLE) it.viewsRemaining else 0L } ?: 0L
+    val deletionPending = outcome != null && !outcome.deletionConfirmed
     val status = when {
         open?.loading == true -> PhaseStatus.PENDING
+        outcome != null && !outcome.deletionConfirmed -> PhaseStatus.FAILED
         outcome != null && outcome.keyDestroyed -> PhaseStatus.COMPLETE
         outcome != null -> PhaseStatus.PENDING
         open?.deniedMessage != null -> PhaseStatus.COMPLETE
@@ -502,14 +506,23 @@ private fun PhaseNineCard(
         contentPadding = PaddingValues(16.dp)
     ) {
         PhaseHeader(
-            9, title, "one permitted view, then the key dies",
+            9, title, "final permitted view, then the key dies",
             status, if (outcome != null) 0L else 0L
         )
         Spacer(Modifier.height(12.dp))
         if (summary != null) {
             val views = summary.slot?.views ?: summary.meta.viewsGranted
             InfoRow("Package", summary.meta.displayName, labelWidth = 112.dp)
-            InfoRow("Slot", if (keyDestroyed) "destroyed — wrapping key deleted, slot file unlinked" else "${summary.slot?.viewsRemaining ?: (summary.meta.maxViews - views)} of ${summary.meta.maxViews} view(s) left · wrapped KeySlot armed", labelWidth = 112.dp)
+            InfoRow(
+                "Slot",
+                when {
+                    deletionPending -> "key deletion NOT confirmed — slot left for retry; do not claim erasure yet"
+                    keyDestroyed -> "destroyed — wrapping key deletion confirmed, slot file unlinked"
+                    summary.slot?.state == SlotState.ERROR -> "slot state unavailable: ${summary.slot.error ?: "unknown error"}"
+                    else -> "${summary.slot?.viewsRemaining ?: (summary.meta.maxViews - views)} of ${summary.meta.maxViews} view(s) left · wrapped KeySlot armed"
+                },
+                labelWidth = 112.dp
+            )
             Spacer(Modifier.height(4.dp))
         }
 
@@ -533,7 +546,24 @@ private fun PhaseNineCard(
                     }
                 )
                 Spacer(Modifier.height(10.dp))
-                if (!outcome.keyDestroyed) {
+                if (!outcome.deletionConfirmed) {
+                    OutlinedButton(
+                        onClick = { viewModel.attemptView(packageId) },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, LetheRose.copy(alpha = 0.6f))
+                    ) {
+                        Icon(Icons.Rounded.HourglassEmpty, contentDescription = null, tint = LetheRose, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Retry key cleanup", color = LetheRose)
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        "The final view was delivered, but Keystore key deletion was not confirmed. Erasure is not complete; retry cleanup (or use Vault). Do not claim the key was destroyed yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LetheRose
+                    )
+                } else if (!outcome.keyDestroyed) {
                     Button(
                         onClick = { viewModel.attemptView(packageId) },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -574,7 +604,7 @@ private fun PhaseNineCard(
             open?.error != null -> OpenErrorCard(open.error)
             else -> {
                 Text(
-                    "Phase 9 is armed. The package has been verified, signed and placed in the vault with a wrapped key slot. Take the one permitted view to complete the ceremony: the app unwraps the slot once, verifies the manifest and every GCM tag, delivers the plaintext, then immediately deletes the wrapping key and unlinks the slot.",
+                    "Phase 9 is armed. The package has been verified, signed and placed in the vault with a wrapped key slot. Take the next permitted view: the app unwraps the slot once, verifies the manifest and every GCM tag, delivers the plaintext, and on the final permitted view immediately deletes the wrapping key and unlinks the slot.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = LetheMuted
                 )
@@ -586,7 +616,11 @@ private fun PhaseNineCard(
                 ) {
                     Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Take the permitted view and destroy the key")
+                    Text(
+                        if (remainingViews == 1L) "Take the final permitted view and destroy the key"
+                        else if (remainingViews > 1L) "Take a permitted view ($remainingViews left)"
+                        else "Take a permitted view"
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(

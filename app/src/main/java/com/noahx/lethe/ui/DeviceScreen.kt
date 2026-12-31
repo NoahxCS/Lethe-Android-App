@@ -53,7 +53,9 @@ fun DeviceScreen(ui: LetheUiState, viewModel: LetheViewModel) {
     val context = LocalContext.current
     val identity = ui.identity
     val ring = ui.ring
-    val nfcAvailable = remember(context) { NfcRing.isAvailable(context) }
+    val nfcState = rememberNfcState()
+    val nfcAvailable = nfcState.adapter != null
+    val nfcOn = nfcAvailable && nfcState.enabled
     var nfcMode by remember { mutableStateOf<NfcMode?>(null) }
     var confirmRing by remember { mutableStateOf(false) }
     var confirmIdentity by remember { mutableStateOf(false) }
@@ -189,7 +191,7 @@ fun DeviceScreen(ui: LetheUiState, viewModel: LetheViewModel) {
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { nfcMode = NfcMode.WRITE },
-                    enabled = nfcAvailable,
+                    enabled = nfcOn,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -200,7 +202,7 @@ fun DeviceScreen(ui: LetheUiState, viewModel: LetheViewModel) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = { nfcMode = NfcMode.READ },
-                    enabled = nfcAvailable,
+                    enabled = nfcOn,
                     modifier = Modifier.fillMaxWidth().height(46.dp),
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, LetheOutline)
@@ -217,6 +219,17 @@ fun DeviceScreen(ui: LetheUiState, viewModel: LetheViewModel) {
                         color = LetheMuted,
                         lineHeight = 17.sp
                     )
+                } else if (!nfcOn) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "NFC is turned off on this phone. Enable it in system settings to write or read a ring.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LetheAmber,
+                        lineHeight = 17.sp
+                    )
+                    TextButton(onClick = { openNfcSettings(context) }) {
+                        Text("Open NFC settings", color = LetheAmber)
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
@@ -297,4 +310,3 @@ fun DeviceScreen(ui: LetheUiState, viewModel: LetheViewModel) {
         )
     }
 }
-

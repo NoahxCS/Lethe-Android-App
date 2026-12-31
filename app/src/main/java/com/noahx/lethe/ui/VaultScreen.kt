@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.noahx.lethe.core.hexToBytes
 import com.noahx.lethe.data.PackageStatus
 import com.noahx.lethe.data.PackageSummary
+import com.noahx.lethe.data.SlotState
 import com.noahx.lethe.ui.theme.LetheAmber
 import com.noahx.lethe.ui.theme.LetheBlue
 import com.noahx.lethe.ui.theme.LetheMuted
@@ -124,7 +125,7 @@ fun PackageCard(
         ) {
             Text(
                 "$shownMaxViews view${if (shownMaxViews == 1) "" else "s"} · " +
-                    "${summary.slot?.views ?: meta.viewsGranted} consumed · ${expirySummary(shownExpiry, now)}",
+                    "${if (summary.slot?.state == SlotState.AVAILABLE) summary.slot.views else meta.viewsGranted} consumed · ${expirySummary(shownExpiry, now)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = LetheMuted,
                 maxLines = 1,
@@ -289,8 +290,9 @@ fun PackageDetailScreen(
     }.getOrDefault(false)
     val integrityOk = envelope?.checkIntegrityHash(meta.manifestHex) == true
     val slot = summary.slot
-    val live = slot?.live == true
-    val viewsConsumed = slot?.views ?: meta.viewsGranted
+    val slotState = slot?.state ?: SlotState.DESTROYED
+    val live = slotState == SlotState.AVAILABLE && slot?.live == true
+    val viewsConsumed = if (slotState == SlotState.AVAILABLE) (slot?.views ?: meta.viewsGranted) else meta.viewsGranted
     val policy = envelope?.policy
     val effectiveExpiry = policy?.expiresAt ?: meta.expiresAt
 
@@ -370,17 +372,29 @@ fun PackageDetailScreen(
                 SectionLabel("Phase 9 · cryptographic destruction")
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatusChip(if (live) "Wrapped key slot armed" else "Key destroyed", if (live) LetheTeal else LetheAmber, icon = if (live) Icons.Rounded.Lock else Icons.Rounded.Lock)
-                    if (live) {
-                        Spacer(Modifier.width(4.dp))
-                    }
+                    StatusChip(
+                        when {
+                            slotState == SlotState.ERROR -> "Slot state unavailable"
+                            live -> "Wrapped key slot armed"
+                            else -> "Key destroyed"
+                        },
+                        when {
+                            slotState == SlotState.ERROR -> LetheRose
+                            live -> LetheTeal
+                            else -> LetheAmber
+                        },
+                        icon = Icons.Rounded.Lock
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
-                InfoRow("Views", "$viewsConsumed of ${meta.maxViews} consumed")
+                InfoRow("Views", "$viewsConsumed of ${policy?.maxViews ?: meta.maxViews} consumed")
                 InfoRow(
                     "Slot",
-                    if (live) "${slot?.viewsRemaining ?: 0} remaining · wrapped under a per-package AndroidKeyStore AES-256-GCM key"
-                    else "Wrapping key deleted; slot file unlinked; in-memory key wiped"
+                    when {
+                        slotState == SlotState.ERROR -> "Could not inspect slot: ${slot?.error ?: "unknown error"}"
+                        live -> "${slot?.viewsRemaining ?: 0} remaining · wrapped under a per-package AndroidKeyStore AES-256-GCM key (security level not exposed by public API)"
+                        else -> "Wrapping-key deletion confirmed by absence check; slot file unlinked; in-memory key wiped"
+                    }
                 )
                 InfoRow("Wrapped slot id", shortHex(packageId, 14, 6), mono = true)
                 Spacer(Modifier.height(10.dp))
@@ -411,10 +425,12 @@ fun PackageDetailScreen(
                 }
 
                 val buttonLabel = when {
+                    live && (slot?.viewsRemaining ?: 0L) == 0L -> "Retry key cleanup"
                     live -> {
-                        val left = slot?.viewsRemaining ?: (meta.maxViews - viewsConsumed).coerceAtLeast(0)
+                        val left = slot?.viewsRemaining ?: 0L
                         if (viewsConsumed > 0) "Take next view ($left left)" else "Take the permitted view ($left left)"
                     }
+                    slotState == SlotState.ERROR -> "Attempt access (slot unavailable)"
                     summary.status == PackageStatus.EXPIRED -> "Attempt access (expired)"
                     summary.status == PackageStatus.TAMPERED || summary.status == PackageStatus.ERROR -> "Attempt access"
                     open?.deniedMessage != null -> "Attempt access again"
