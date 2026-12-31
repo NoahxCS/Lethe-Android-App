@@ -16,7 +16,7 @@ sealed class LetheException(message: String, cause: Throwable? = null) : Excepti
     class AccessError(message: String) : LetheException(message)
     class CryptoError(message: String, cause: Throwable? = null) : LetheException(message, cause)
     class IdentityError(message: String, cause: Throwable? = null) : LetheException(message, cause)
+    class StorageError(message: String, cause: Throwable? = null) : LetheException(message, cause)
 }
 
 const val ACCESS_DENIED = "Access denied. Cryptographic key has been destroyed."
-
