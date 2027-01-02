@@ -1,4 +1,9 @@
+> **Historical v1 documentation — superseded.** This file describes the pre-v2/v3 Android app and is retained for history. Current behaviour, claims, evidence and limits are in [STATUS.md](STATUS.md), [AUDIT_LEAD_2027-01-02_FINAL.md](AUDIT_LEAD_2027-01-02_FINAL.md), [PROTOCOL_V3.md](PROTOCOL_V3.md) and [SECURITY_V2.md](SECURITY_V2.md).
+
 # LETHE Android — Independent Conformance and Security Review
+
+
+> **Provenance note (2027-01-01):** this historical review was an internal AI-assisted review by a delegated subagent using the same provider/model family as the implementation (`tokenharbor/deepseek-v4.1-flash-1214`), not an independent human/third-party audit. Earlier "independent" wording was corrected. See `AGENT_LOG.md` and `AUDIT_SUMMARY_V2.md`.
 
 **Commit reviewed:** `7c9bf0fa08446b958c60cb72d9e64e1b28cd80ca` ("feat(android): Keystore identity, wrapped vault, nine-phase ceremony UI, NFC ring path, and developer test bench")
 
@@ -8,14 +13,14 @@
 
 **Review target note.** The code and tests are at commit `7c9bf0f`. At the time of this review the repository also contained a documentation set in the working tree — `README.md`, `docs/SECURITY.md`, `PROTOCOL.md`, `STATUS.md`, `TESTING.md`, `ARCHITECTURE.md`, `DEV_MODE.md`, `TEST_VECTORS.md`, `ANDROID_PLATFORM_NOTES.md`, `SPEC_CONFORMANCE.md`, `PLATFORM_REVIEW.md`, `AGENT_LOG.md`, and `screenshots/` — which was **untracked** (not part of that commit). I reviewed those documents as the intended companion documentation. The working tree also had uncommitted changes to `IdentityStore.kt`, `KeystoreCrypto.kt`, `KeystoreEd25519.kt`, `SealedKeySlotStore.kt`, `LetheRoot.kt`, `LetheViewModel.kt`, `AndroidManifest.xml`, and new backup/data-extraction XML files; these appear to be post-commit work addressing some High findings. **They are not part of the reviewed commit and are not credited in this review.** The working-tree `LetheViewModel.kt` staging-cleanup change is specifically noted in H4. This file supplies `docs/CONFORMANCE_REVIEW.md`.
 
-**Scope and limits.** I read the protocol core (`app/src/main/java/com/noahx/lethe/core`), the domain/data layers, the self-test suites, the JVM and instrumented tests, the UI code and strings that carry claims, `tools/`, and the docs listed above. I also read the companion `docs/PLATFORM_REVIEW.md` after it appeared and independently verified its four High findings in the committed code; platform-specific items that do not change bytes or v1 semantics are noted there and are not all duplicated here. I did **not** modify app code or run emulator/instrumentation tests, and no NFC-capable hardware was available. I re-ran the JVM tests from scratch:
+**Scope and limits.** I read the protocol core (`app/src/main/java/com/projectlethe/app/core`), the domain/data layers, the self-test suites, the JVM and instrumented tests, the UI code and strings that carry claims, `tools/`, and the docs listed above. I also read the companion `docs/PLATFORM_REVIEW.md` after it appeared and independently verified its four High findings in the committed code; platform-specific items that do not change bytes or v1 semantics are noted there and are not all duplicated here. I did **not** modify app code or run emulator/instrumentation tests, and no NFC-capable hardware was available. I re-ran the JVM tests from scratch:
 
 ```text
 .\gradlew.bat :app:testDebugUnitTest --rerun-tasks --console=plain
 BUILD SUCCESSFUL in 8s
 ```
 
-The XML report for the rerun (`app/build/test-results/testDebugUnitTest/TEST-com.noahx.lethe.CoreProtocolTest.xml`) records **3 tests, 0 failures, 0 errors**: 15/15 invariants, 15/15 attack scenarios, and 8/8 Python-vector groups. The team's reported 8/8 instrumentation result and manual emulator run are consistent with the test sources and the app's documentation, but they were **not re-run by me**. The 15/15 self-test and attack suites use software identities and the POC issuer, not the Android Keystore; they establish protocol-core logic, not Keystore signing or the UI flow.
+The XML report for the rerun (`app/build/test-results/testDebugUnitTest/TEST-com.projectlethe.app.CoreProtocolTest.xml`) records **3 tests, 0 failures, 0 errors**: 15/15 invariants, 15/15 attack scenarios, and 8/8 Python-vector groups. The team's reported 8/8 instrumentation result and manual emulator run are consistent with the test sources and the app's documentation, but they were **not re-run by me**. The 15/15 self-test and attack suites use software identities and the POC issuer, not the Android Keystore; they establish protocol-core logic, not Keystore signing or the UI flow.
 
 ---
 
@@ -51,7 +56,7 @@ Acceptance is for the **POC/demo and the stated threat model**. It is not a prod
 | **Keystore and at-rest** | `data/KeystoreCrypto.kt:30-127`; `data/IdentityStore.kt:98-255`; `data/SealedKeySlotStore.kt:43-228` | API 33+ probe + native Ed25519; fallback seed wrapped under a non-exportable Keystore AES key and unwrapped only for one signature; no StrongBox request for Ed25519; unknown security level never upgraded to hardware-backed; per-slot wrapping key; `noBackupFilesDir`; `allowBackup=false`. |
 | **Claims and product hygiene** | `ui/HomeScreen.kt:184-199`; `ui/SettingsScreen.kt:172-180`; `ui/DeviceScreen.kt:131-140`; `ui/OpenOutcome.kt:73-107`; `README.md`, `SECURITY.md`, `STATUS.md`, `TESTING.md` | The in-app claim ledger and docs state "not formally verified", "not a product", "POC issuer embedded", virtual/simulated channels, caller-supplied AOTBC, no Wi-Fi Direct/QR, no NIST/hardware/radio claim, and roadmap items. I found no "unhackable" or "formally verified" claim outside a negation/limitations statement. |
 | **Build / manifest** | `app/build.gradle.kts:11-15, 59-86`; `AndroidManifest.xml` | minSdk 26 / target 34; BouncyCastle 1.78.1; only `NFC` normal permission; NFC feature optional; no INTERNET/LOCATION/STORAGE; `allowBackup=false`; `fullBackupContent=false`; FileProvider exported false and limited to `cache/opened/`. |
-| **Tests I re-ran** | `app/src/test/java/com/noahx/lethe/CoreProtocolTest.kt`; `selftest/` | 3 test methods, 0 failures: 15/15 invariants, 15/15 attacks, 8/8 vector groups; vector asset hash `5f3cd349…` matches `tools/vectors/lethe_vectors.json`. |
+| **Tests I re-ran** | `app/src/test/java/com/projectlethe/app/CoreProtocolTest.kt`; `selftest/` | 3 test methods, 0 failures: 15/15 invariants, 15/15 attacks, 8/8 vector groups; vector asset hash `6c296635…` matches `tools/vectors/lethe_vectors.json`. |
 
 The attack battery in `selftest/ProtocolAttackBattery.kt` uses the reference module-docstring order (policy edit 9, recipient 10, expiry 11, view 12, weak tap 13, clone 14, malformed 15); all 15 reference scenarios are present. The implementation is correctly more strict than the reference in several places (unknown tags, field lengths, non-finite AOTBC, receiver labels, Tap2 sender label). These stricter decisions are documented in `docs/PROTOCOL.md` and are compatible with valid reference-generated traffic.
 
@@ -152,7 +157,7 @@ These are the four findings from `docs/PLATFORM_REVIEW.md` §3.2, re-verified he
 
 #### L4 — The test-vector bundle (with public test private seeds) is shipped in `src/main/assets`
 
-**Evidence.** `app/src/main/assets/lethe_vectors.json` is byte-identical to `tools/vectors/lethe_vectors.json` (SHA-256 `5f3cd349…`); it contains the test Ed25519/X25519 seeds and the test issuer seed. It is loaded by `Developer` vector checks (`AppContainer.kt:38-40`; `ReferenceVectorChecks.kt:31-38`) and therefore is in the release APK. It is **not** the app's real identity or the POC issuer key; those are separate and are themselves disclosed POC fixtures.
+**Evidence.** `app/src/main/assets/lethe_vectors.json` is byte-identical to `tools/vectors/lethe_vectors.json` (SHA-256 `6c296635…`); it contains the test Ed25519/X25519 seeds and the test issuer seed. It is loaded by `Developer` vector checks (`AppContainer.kt:38-40`; `ReferenceVectorChecks.kt:31-38`) and therefore is in the release APK. It is **not** the app's real identity or the POC issuer key; those are separate and are themselves disclosed POC fixtures.
 
 **Impact.** Low. These are public test fixtures, not production secrets, and the docs' claim ledger identifies the POC issuer as embedded. It does not match `SPEC_CONFORMANCE.md` §8 A2/H5 ("test vectors/seeds not in release") and adds 361 KB of test material to the artifact.
 

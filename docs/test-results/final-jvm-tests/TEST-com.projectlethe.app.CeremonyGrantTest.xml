@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.projectlethe.app.CeremonyGrantTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2027-01-02T10:27:49" hostname="NOAH_PRO_7I" time="0.042">
+  <properties/>
+  <testcase name="concurrentConsumeHasExactlyOneWinner" classname="com.projectlethe.app.CeremonyGrantTest" time="0.027"/>
+  <testcase name="rePinWhilePinnedReplacesTheOutstandingGrant" classname="com.projectlethe.app.CeremonyGrantTest" time="0.002"/>
+  <testcase name="rePinCreatesANewMonotonicGrantAndCannotReuseTheOldOne" classname="com.projectlethe.app.CeremonyGrantTest" time="0.001"/>
+  <testcase name="consumeWithoutPinFailsAndConsumeOrNullReturnsNull" classname="com.projectlethe.app.CeremonyGrantTest" time="0.0"/>
+  <testcase name="pinThenConsumeOnceAndSecondConsumeFails" classname="com.projectlethe.app.CeremonyGrantTest" time="0.006"/>
+  <testcase name="pinRejectsInvalidAdmissionGatesAndMalformedTera" classname="com.projectlethe.app.CeremonyGrantTest" time="0.003"/>
+  <testcase name="clearBeforeConsumeInvalidatesThePin" classname="com.projectlethe.app.CeremonyGrantTest" time="0.0"/>
+  <testcase name="pinDefensivelyCopiesTheTeraPayload" classname="com.projectlethe.app.CeremonyGrantTest" time="0.0"/>
+  <testcase name="oneGrantCannotAuthorizeTwoSessions" classname="com.projectlethe.app.CeremonyGrantTest" time="0.0"/>
+  <testcase name="weakButAdmissibleMeasurementCanBePinnedForTheExtraRound" classname="com.projectlethe.app.CeremonyGrantTest" time="0.0"/>
+  <testcase name="failedOrCancelledTransferStillBurnsTheGrant" classname="com.projectlethe.app.CeremonyGrantTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,3 +1,5 @@
+> **Historical v1 documentation — superseded.** This file describes the pre-v2/v3 Android app and is retained for history. Current behaviour, claims, evidence and limits are in [STATUS.md](STATUS.md), [AUDIT_LEAD_2027-01-02_FINAL.md](AUDIT_LEAD_2027-01-02_FINAL.md), [PROTOCOL_V3.md](PROTOCOL_V3.md) and [SECURITY_V2.md](SECURITY_V2.md).
+
 # LETHE Android — Protocol Conformance and Security Dossier
 
 **Independent source of truth for the Android proof-of-concept (POC).**
@@ -11,7 +13,7 @@ This document is written from the Python reference core, the build-state dossier
 | Reference core | `_reference/lethe/*.py` (Python, `cryptography==46.0.7` declared) |
 | Paper/dossier | `_reference/blog.txt` (build-state dossier, run/completed 26 Dec 2026) |
 | README claims | `_reference/README.md` |
-| Vector oracle | `tools/vectors/lethe_vectors.json` (schema 1; 361,421 bytes; SHA-256 `5f3cd349f7f8586e6c8e06f69c9664605ef31b51226df6a489609a0665e92f32`), `tools/generate_vectors.py`, `tools/check_reference.py`, `docs/TEST_VECTORS.md` |
+| Vector oracle | `tools/vectors/lethe_vectors.json` (schema 1; 361,426 bytes; SHA-256 `6c2966354068053632b02466cbc4bf9a3ebfa9f600f61f2b473323bff7d121c3`), `tools/generate_vectors.py`, `tools/check_reference.py`, `docs/TEST_VECTORS.md` |
 | Platform notes | `docs/ANDROID_PLATFORM_NOTES.md` (task-3) |
 | App under review | `app/` — Kotlin, `minSdk 26`, `compileSdk/targetSdk 34` |
 

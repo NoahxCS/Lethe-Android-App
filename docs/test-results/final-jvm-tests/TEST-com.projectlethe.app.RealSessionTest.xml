@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.projectlethe.app.RealSessionTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2027-01-02T10:27:50" hostname="NOAH_PRO_7I" time="0.059">
+  <properties/>
+  <testcase name="legacySessionObjectAndChannelCannotCarryASecondTransfer" classname="com.projectlethe.app.RealSessionTest" time="0.019"/>
+  <testcase name="receiverRejectsTap1FromRingOtherThanTheNfcPinnedPeer" classname="com.projectlethe.app.RealSessionTest" time="0.004"/>
+  <testcase name="senderRejectsTap2FromRingOtherThanTheNfcPinnedPeer" classname="com.projectlethe.app.RealSessionTest" time="0.005"/>
+  <testcase name="realSenderReceiverSessionDerivesSameKeyAndTransfersVerifiedCiphertext" classname="com.projectlethe.app.RealSessionTest" time="0.031"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.projectlethe.app.UiStateTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2027-01-02T10:27:51" hostname="NOAH_PRO_7I" time="0.005">
+  <properties/>
+  <testcase name="transferUiTracksExtraVerificationRoundAndOwnTeraAttestation" classname="com.projectlethe.app.UiStateTest" time="0.001"/>
+  <testcase name="consumingCeremonyClearsTheWholePinAndRequiresAFreshRead" classname="com.projectlethe.app.UiStateTest" time="0.0"/>
+  <testcase name="duressUnlockShowsOnlyDesignatedDecoy" classname="com.projectlethe.app.UiStateTest" time="0.003"/>
+  <testcase name="normalUnlockedAndDisabledVaultShowAllPackages" classname="com.projectlethe.app.UiStateTest" time="0.0"/>
+  <testcase name="lockedCoRDeVaultHidesAllPackageMetadata" classname="com.projectlethe.app.UiStateTest" time="0.0"/>
+  <testcase name="revocationStatusDefaultsAndCorruptStateAreExplicit" classname="com.projectlethe.app.UiStateTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

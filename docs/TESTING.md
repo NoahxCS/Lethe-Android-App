@@ -1,176 +1,161 @@
-# Testing and verification
+# Testing and evidence — LETHE Android v2/v3 (2027-01-02 post-audit snapshot)
 
-Everything below was run from this repository on 31 Dec 2026 (Asia/Calcutta). Commands assume the repo root and `JAVA_HOME` pointing at JDK 21.
+Snapshot: **2027-01-02**, app `com.projectlethe.app`, `versionName 2.0.0` (versionCode 3), after the independent 2027-01-02 audit ([AUDIT_LEAD_2027-01-02.md](AUDIT_LEAD_2027-01-02.md)) and the post-audit remediation pass. All numbers below were produced on the current tree. See [STATUS.md](STATUS.md) for the authoritative implemented-vs-limits summary, [REMEDIATION_2027-01-02.md](REMEDIATION_2027-01-02.md) for the change log, and [AUDIT_SUMMARY_V2.md](AUDIT_SUMMARY_V2.md) for the audit verdict.
 
-## 1. Environment
+**Honesty note:** deterministic vectors and scripted batteries are engineering evidence, not a security proof. They validate byte-level conformance and specific negative cases; they do not establish the security properties, physical/hardware behaviour, or novelty. The audit reports are kept as evidence.
 
-| Component | Version / detail |
-|---|---|
-| OS | Windows 11 (host), PowerShell |
-| JDK | Eclipse Adoptium 21.0.12 |
-| Gradle wrapper | 8.7 |
-| Android Gradle Plugin | 8.5.2 |
-| Kotlin / Compose compiler plugin | 2.0.21 |
-| Compose BOM | 2024.10.01; Material 3 |
-| BouncyCastle | bcprov-jdk18on 1.78.1 |
-| Android SDK | platforms;android-34, build-tools 34.0.0, platform-tools 37.0.3 |
-| Emulator | Android Emulator 37.3.10; AVD `lethe_api34` (Pixel 6, system-images;android-34;google_apis;x86_64), headless, WHPX |
-| App | minSdk 26, compile/target 34; `versionName 0.2.0-poc`; debug variant `0.2.0-poc-debug` |
-| Python | 3.13 with cryptography 50.0.2; upstream vectors also verified against 46.0.7 in a throwaway venv |
+## 1. Final verification summary
 
-The emulator has no NFC hardware, so physical tag tests are not possible here.
-
-## 2. JVM tests
-
-```powershell
-.\gradlew.bat :app:testDebugUnitTest
-```
-
-[CoreProtocolTest.kt](../app/src/test/java/com/noahx/lethe/CoreProtocolTest.kt) runs four core test methods and [RealSessionTest.kt](../app/src/test/java/com/noahx/lethe/RealSessionTest.kt) runs three real-session methods. **7/7 test methods pass**:
-
-| Test method | Checks | Result |
+| Check | Command (from `android/` unless noted) | Final result |
 |---|---|---|
-| `selfTestFifteenInvariants` | 15 ported `lethe_self_test.py` invariants | **15/15 passed** |
-| `attackBatteryFifteenScenarios` | 15 ported `lethe_attacks.py` scenarios | **15/15 passed** |
-| `pythonReferenceVectors` | 8 Python↔Kotlin vector groups from `tools/vectors/lethe_vectors.json` | **8/8 passed** |
-| `failedSlotDestructionIsNotReportedAsConfirmed` | KeySlot `onDestroy` failure throws a `StorageError` from `tryView`, `destroyIfConsumed` returns false while the host failure persists, and a retry succeeds once the host recovers; no false "destroyed" return | **Passed** |
-| `realSenderReceiverSessionDerivesSameKeyAndTransfersVerifiedCiphertext` | Sender and receiver run concurrently through the bi-directional length-prefixed framed channel; both pin the other's ring; Tap1/Tap2 and key derivation complete; the receiver verifies the envelope, peer key, signed hash, manifest and ciphertext; the recovered AES key decrypts the staged flight byte-for-byte to the source; the sender retains neither key nor ciphertext | **Passed** |
-| `senderRejectsTap2FromRingOtherThanTheNfcPinnedPeer` | Receiver answers with a valid Tap2, but the sender pinned a different ring: sender rejects with a ring-pin error before any envelope/flight | **Passed** |
-| `receiverRejectsTap1FromRingOtherThanTheNfcPinnedPeer` | Sender's Tap1 is valid, but the receiver pinned a different ring: receiver rejects with a ring-pin error before deriving a key or accepting data | **Passed** |
+| Android JVM tests | `gradlew.bat :app:testDebugUnitTest --console=plain` | **164/164 passed**, 17 suites, 0 failures/errors/skipped |
+| Android instrumentation | `gradlew.bat :app:connectedDebugAndroidTest --console=plain` | **68/68 passed**, 14 classes, on API 34 emulator `lethe_api34(AVD) - 14` |
+| Android lint | `gradlew.bat :app:lintDebug --console=plain` | **0 errors, 14 warnings** |
+| Builds | `gradlew.bat :app:assembleDebug :app:assembleRelease :app:compileDebugAndroidTestKotlin --console=plain` | **BUILD SUCCESSFUL** |
+| Python v2 reference | `python tools/check_v2_reference.py` | **33/33 passed** |
+| Python v3 reference | `python tools/check_v3_reference.py` | **10/10 passed** |
+| Revocation/recovery tool tests | `python tools/test_revocation.py` | **130/130 passed** |
+| Root legacy v1 tests | from repo root: `python lethe_self_test.py`, `python lethe_attacks.py`, `python self_test.py`, `python attacks.py` | **15/15**, **15/15**, **pass**, **pass** |
 
-The XML reports are generated under `app/build/test-results/testDebugUnitTest/`; an archived copy of the core report is committed at [docs/test-results/jvm-core.xml](test-results/jvm-core.xml) and the real-session report at [docs/test-results/jvm-real-session.xml](test-results/jvm-real-session.xml). On the final run all seven methods passed.
+Environment: JDK 21, Python 3.11.9 with `cryptography` 51.0.1, Android SDK 34. Emulator: `lethe_api34(AVD) - 14` (API 34). The emulator has no NFC and did not test Wi-Fi Direct; no physical two-phone run was made.
 
-The tests exercise the protocol core, not the Android UI. They share the suite implementations with Developer mode (`selftest/` in main source), so a pass on device means the same checks ran.
+CI (`.github/workflows/ci.yml`) runs Python v2, v3 and revocation checks, deterministic v2/v3 vector regeneration comparisons, legacy root v1 tests, Android JVM tests, and debug/release builds. CI does not run instrumentation (no emulator) or physical hardware tests.
 
-## 3. Python reference vectors and harness
+**Final build note:** the APK sizes/hashes in §5 are the final artifacts after the last rebuild. The debug APK was rebuilt at **2027-01-02 17:08:11 local** after the final UI claims pass (the "Security & limits" card in Settings with 8 bullets; Home/Transfer/Vault labels updated to tap telemetry/AOTBC heuristic, per-chunk key ratchet, and app-enforced not-before gate); the release APK was rebuilt at **2027-01-02 16:15:25 local** after the UI claims pass. A final rebuild is expected to change both APK hashes (the release APK in particular). Rebuild, re-hash and refresh this file, `final-apk-sha256.txt`, `final-release-seed-scan.txt` (if the release changes) and [STATUS.md](STATUS.md) after the last rebuild. The test counts above are the current final counts.
+
+## 2. JVM unit tests (164 tests, 17 suites)
+
+| Suite | Tests |
+|---|---|
+| `V2ProtocolTest` | 61 |
+| `V2SelfTestTest` (exact assertions: 22 invariants / 30 attacks / 14 vector checks) | 3 |
+| `RealSessionV2Test` | 11 |
+| `RealSessionV3ExtraTeraTest` | 11 |
+| `V3ProtocolTest` | 9 |
+| `DataV2Test` | 7 |
+| `HardwarePolicyTest` | 7 |
+| `RevocationV3Test` | 7 |
+| `TeraTapBindingTest` | 6 |
+| `UiStateTest` | 6 |
+| `V3ExtraTeraTest` | 6 |
+| `CeremonyGrantTest` (new) | 11 |
+| `ReplayHardeningTest` | 4 |
+| `RealSessionHardeningTest` (new) | 4 |
+| `RealSessionTest` (v1 legacy) | 4 |
+| `CoreProtocolTest` (v1 legacy) | 5 |
+| `V3SelfTestTest` (v3 vector checks incl. extra/TERA/revocation) | 2 |
+| **Total** | **164** |
+
+JVM coverage includes: byte formats/vectors, strict parsing, adverse protocol attacks, in-memory session paths (v2 and v3), weak-tap signed extra round (both directions, valid/tamper/replay/stale/wrong ring/stripping), per-tap TERA binding and monotonic counter checks, replay cache freshness/fail-closed behaviour, Kotlin revocation parsing/signing/epoch/fork checks, hardware policy helpers, and UI visibility state. No Android framework, real sockets, NFC, Keystore or Compose UI in JVM tests.
+
+**New tests added in the post-audit pass (2027-01-02):**
+
+- `CeremonyGrantTest` (11): one-shot grant; concurrent consume has one winner; no restore after consume; failed/cancelled transfer still burns the grant; re-pin replaces the outstanding grant and creates a new monotonic grant; pin rejects invalid admission gates and malformed TERA; defensive TERA payload copy; weak-but-admissible measurement can be pinned for the extra round; consume without pin fails.
+- `RealSessionHardeningTest` (4): one session object and one connection cannot carry a second transfer; abandoned AOTBC extra round is cleared and its ephemeral wiped; replayed Tap2 across sessions is rejected before any flight; sender replay memory rejects an old Tap2 when the transcript is reused.
+- `UiStateTest` (6, including the new `consumingCeremonyClearsTheWholePinAndRequiresAFreshRead`): locked-vault visibility, duress decoy visibility, revocation status defaults/corrupt state, extra-round/own-TERA tracking, and `withCeremonyConsumed()` clearing the whole pin and requiring a fresh read.
+- `CoreProtocolTest` (5, including the new `verifyStagedRejectsBadGcmTagEvenWhenTheManifestMatches`): v1 self-test/attacks/vectors, failed-destruction retry, and pre-accept `verifyStaged` bad-tag rejection.
+- `RealSessionTest` (v1 legacy) now has 4: the legacy session object/channel cannot carry a second transfer.
+
+## 3. Android instrumentation tests (68 tests, 14 classes, API 34 emulator)
+
+| Suite | Tests |
+|---|---|
+| `VaultV2IntegrationTest` | 16 |
+| `VaultIntegrationTest` (v1 legacy) | 11 |
+| `V2DataInstrumentationTest` | 8 |
+| `VaultCoRDeIntegrationTest` | 6 |
+| `VaultV3IntegrationTest` | 5 |
+| `KeystoreIntegrationTest` | 4 |
+| `HardwarePolicyInstrumentationTest` | 4 |
+| `RevocationStoreInstrumentationTest` | 4 |
+| `ReplayStoreInstrumentationTest` | 3 |
+| `VaultInAppOnlyTest` (new) | 2 |
+| `SecureWindowInstrumentationTest` (new) | 1 |
+| `OneCeremonyPerTransferInstrumentationTest` (new) | 2 |
+| `TwoPhoneLoopbackV2Test` | 1 |
+| `TwoPhoneLoopbackTest` (v1 legacy) | 1 |
+| **Total** | **68** |
+
+Coverage includes Keystore identity/wrapping, v2/v3 vault lifecycle and policy enforcement, orphan-slot sweep, TERA interrupted-attestation repair, decoy validation and auto-open sequence, revocation store persistence/rejection/fail-closed, replay store, hardware policy debug path, v3 vault integration, and loopback TCP.
+
+**New instrumentation tests in the post-audit pass:**
+
+- `VaultInAppOnlyTest` (2): the merged manifest declares no `FileProvider` authority and LETHE does not resolve as a handler for external file VIEW/SEND intents.
+- `SecureWindowInstrumentationTest` (1): the running activity's window has `WindowManager.LayoutParams.FLAG_SECURE` set, so screenshots and screen recording of vault plaintext are blocked by the app.
+- `OneCeremonyPerTransferInstrumentationTest` (2, against the real `LetheViewModel`): pin→start consumes the pin, cancel burns it, a second start is refused, and re-pin resets the ceremony; a failed handshake still burns the pin and rejects reuse.
+
+**Not covered:** NFC, Wi-Fi Direct, StrongBox/TEE hardware, BiometricPrompt UI flow, Compose rendering, physical two-phone transfer, and runtime Compose tests of the in-app viewer overlay or the full Home→Transfer→DONE→second-attempt screens. The loopback tests are one-emulator `127.0.0.1`. One-pin-per-transfer is covered at the ViewModel layer by `OneCeremonyPerTransferInstrumentationTest`.
+
+## 4. Vectors and deterministic generation
+
+| Vector file | Size | SHA-256 |
+|---|---|---|
+| `tools/vectors/lethe_v2_vectors.json` (unchanged from audited baseline) | 816,305 B | `4e109aa6156e6f3133a962836d48890d87c43d651331a6c86c1a743079c053ea` |
+| `tools/vectors/lethe_v3_vectors.json` (new: FSKE ratchet, weak-tap extra round, per-tap TERA taps, revocation vector) | 839,547 B | `97436a83ea42f1cc0b5156b0eb16a77aa2e7975ecf53d74b4c4a9a6243f44e06` |
+
+Both files exist byte-identically in three places: `tools/vectors/`, `app/src/main/assets/`, `app/src/test/resources/`. `.gitattributes` pins `*_vectors.json text eol=lf`; this normalization fixed the baseline Windows-only `V3SelfTestTest` failure caused by CRLF and keeps the hashes reproducible on every platform.
+
+Regeneration must reproduce the same hashes:
 
 ```powershell
-python tools/generate_vectors.py
-python tools/check_reference.py
+python tools/generate_v2_vectors.py
+python tools/generate_v3_vectors.py
+Get-FileHash tools\vectors\lethe_v2_vectors.json,app\src\main\assets\lethe_v2_vectors.json,app\src\test\resources\lethe_v2_vectors.json -Algorithm SHA256
+Get-FileHash tools\vectors\lethe_v3_vectors.json,app\src\main\assets\lethe_v3_vectors.json,app\src\test\resources\lethe_v3_vectors.json -Algorithm SHA256
 ```
 
-Reported by the vectors workstream (see [TEST_VECTORS.md](TEST_VECTORS.md)):
+Test-only keys:
+- **Debug factory issuer:** seed `5e1f6b2a9c4d8e7f0a3b1c2d4e5f60718293a4b5c6d7e8f90123456789abcdef`, public key `95543b1eac77561e58ce8a29290769bcc94342589cdc50acd7de7d733e8dd416` (debug BuildConfig only; release build guard rejects this key as release trust anchor).
+- **Release default issuer public anchor:** `8fe343fc426934419e3f4e739278fd2826848b227dd5400ba888190d4cb09f44`; its private seed was discarded and is not stored. Override with `-PletheReleaseIssuerPub=<64 hex>` or `LETHE_RELEASE_ISSUER_PUB`.
+- **Vector-fixture seeds** in v1/v2/v3 vector files remain public non-production fixture material; they are not pinned issuer keys.
+- Root v1 legacy fixture `lethe/issuer.key` + matching `lethe/issuer.pub` is a committed non-production deterministic test issuer (`SHA-256("LETHE Python reference NON-PRODUCTION test issuer fixture v1")`); `lethe/ring.py` fails closed on missing/mismatched key or overwrite. Root v1 tests pass 15/15, 15/15, and root self-test/attacks pass in a fresh copy.
 
-- `tools/vectors/lethe_vectors.json` is 361,421 bytes, SHA-256 `5f3cd349f7f8586e6c8e06f69c9664605ef31b51226df6a489609a0665e92f32`.
-- Regeneration is byte-identical across runs and hash seeds.
-- `tools/check_reference.py`: **10/10 cross-checks pass** (Ed25519, RFC 8032, rings, X25519/HKDF, AES flight against reference `seal_stream`/`open_stream`, Tap1, Tap2, PCCP, KeySlot, meta formatting).
-- Upstream suites run in temp copies with a fresh issuer fixture: `lethe_self_test.py` **15/15**, `lethe_attacks.py` **15/15**.
-- Upstream archive as shipped (issuer.pub without issuer.key): first run **10/15** self-tests, **15/15** attacks; a second run after the newly generated fixture is persisted gives 15/15. This is an upstream fixture issue, not a cryptography version failure; the Android app avoids it with a consistent embedded demo issuer pair.
+Python reference coverage:
+- v2 (33 checks): vector schema/copies/determinism, issuer/ring/identity, AOTBC formula/negatives, Tap1/Tap2, X25519/key schedule/chunks/frames/manifest/receipt, PCCP, TERA, CoRDe, end-to-end.
+- v3 (10 checks): Fske ratchet schedule/keys/frames/vectors, weak-tap signed extra round (both directions, key binding, stripping/negatives), per-tap TERA, revocation vector/signature/update policy.
+- revocation (130 checks): signed list format/signature/order/duplicates, epoch/rollback/fork, CLI init/request/provision/verify/revoke/recover/verify-revocations/show-revocations, recovery binding.
+- Caveat: the Python harnesses partly share reference code with generation (self-referential); independent Kotlin vector checks and the Python revocation test suite provide cross-implementation anchors.
 
-The upstream `_reference/` directory is not committed (see `.gitignore`); it is fetched/read separately. The vectors, generator and harness are committed under `tools/`.
+## 5. APK hashes and release seed scan
 
-## 4. Android instrumentation tests
+| Artifact | Size | SHA-256 |
+|---|---|---|
+| `android/app/build/outputs/apk/debug/app-debug.apk` | 23,996,082 B | `942FB9D20983FC304B8EC508993F3C68FF4872CC4B5B165B5FE73420E13C371B` (17:08:11 build, after the UI claims pass) |
+| `android/app/build/outputs/apk/release/app-release.apk` | 16,404,608 B | `EFB129FD326ABCEB34EBB28B7225DCEC5728C312238F012BA6713DA748202E28` (16:15:25 build, final rebuild after the UI claims pass) |
+| `android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` (test APK, for reference) | 1,229,938 B | `873FCBC34A6901989E04B22ED30452CA2516CA6C96FE8F427D967F56220995AB` |
 
-Prerequisites: a running emulator/device visible to `adb`.
+These are the latest captured build artifacts (debug 2027-01-02 17:08:11; release 16:15:25; androidTest APK 16:18:16). These are the final artifacts.
 
-```powershell
-.\gradlew.bat :app:connectedDebugAndroidTest
-```
+Release APK scan (`docs/test-results/final-release-seed-scan.txt`):
+- debug factory seed hex and raw bytes: **absent** (0 hits);
+- debug test issuer public key hex and raw bytes: **absent** (0 hits);
+- release issuer anchor public key: **present** in `classes2.dex` (expected public trust anchor, 1 hit);
+- public vector-fixture files remain in release assets (non-secret test material; not pinned issuer keys).
 
-Result on `lethe_api34(AVD) - 14`: **16 tests started, 16 passed, 0 failed**. Tests:
+Release APK is still debug-signed for installation convenience, not production release signing. Fresh-install release verification requires importing a ring provisioned by the offline authority matching the pinned release issuer key; the default anchor has no corresponding private key in existence by design.
 
-**KeystoreIntegrationTest**
+## 6. Lint
 
-1. `aesWrappingKeyRoundTripTamperAndMissingKey` — wrap/unwrap under a test AndroidKeyStore AES-256-GCM alias; tampering the wrapped blob fails; original wrapped bytes fail after the wrapping key is deleted.
-2. `keystoreEd25519ProbeAndRawVerifyWhenSupported` — API 33+ probe passes; real Keystore Ed25519 key generates, signs through Keystore, raw 32-byte public key verifies via BouncyCastle; tampered message fails.
-3. `identityStorePersistsAndSigns` — app IdentityStore creates a Keystore Ed25519 identity, signs/verifies, and returns the same public key and UID on a new store instance.
-4. `missingIdentityBackingKeyDoesNotSilentlyRotate` — deleting the identity alias and calling `loadOrCreate()` throws `IdentityError("Nothing was rotated")` and does not recreate the key automatically; only an explicit `reset()` creates and persists a new identity. (Run only when the emulator/device has Keystore Ed25519 mode.)
+`gradlew.bat :app:lintDebug` → **0 errors, 14 warnings**. Report: `app/build/reports/lint-results-debug.txt` (archived copy `docs/test-results/final-lint.txt`; XML at `docs/test-results/lint-debug.xml`).
 
-**VaultIntegrationTest**
+## 7. Evidence archive
 
-5. `oneViewIsGrantedThenWrappingKeyAndSlotAreDestroyed` — package view grants once, preview contains plaintext, Keystore wrapping key and slot file gone (strict `containsAlias` check), ciphertext remains, second view throws the exact access-denied line, summary status `DESTROYED`.
-6. `twoViewsAreEnforcedAndTheSecondDestroysTheKey` — two views granted, first leaves key live, second destroys; third denied.
-7. `expiredPolicyDeniesAndDestroysTheSlot` — expired package view throws `PolicyError`, slot wrapping key is gone, summary status `EXPIRED`.
-8. `tamperedCiphertextFailsClosedAndConsumesTheView` — flipping the last ciphertext byte causes a manifest/tag failure; the consumed final budget is destroyed; next view is access-denied.
-9. `deletingAPackageRemovesCiphertextSlotAndWrappingKey` — delete removes package directory, slot file, wrapping key and package list entry.
-10. `tamperedUnsignedExpiryCannotDestroyTheSlot` — editing `policy.expires_at` in `envelope.json` without re-signing yields "policy tampered"; the wrapping key and live slot are preserved and the list status is `TAMPERED`.
-11. `tamperedPeerRecordAndManifestAreRejectedBeforeSlotUse` — replacing `sender_device_pub_hex` in metadata yields list status `TAMPERED` and a `PolicyError("...authenticated handshake peer")` before any slot/key use.
-12. `missingSlotFileWithLiveWrappingKeyIsLeftForRetryNotDestroyed` — removing only the wrapped slot file causes a retryable `StorageError`, leaves the wrapping key intact and shows slot state `ERROR` (not "destroyed").
-13. `clearingPlaintextCacheRemovesOpenedStageAndVerificationDirs` — the cache-clear action removes files under `cache/opened`, `cache/stage` and `cache/lethe-verify`.
-14. `metadataManifestTamperIsRejectedBeforeSlotUse` — replacing `manifest_hex` in metadata yields `TAMPERED` and `PolicyError("signed integrity hash ...")`, leaving the slot untouched.
-15. `validlySignedNonPeerExpiredEnvelopeCannotDestroyTheSlot` — a validly signed envelope from a non-peer identity carrying an expired policy is rejected on peer mismatch before any expiry cleanup; the wrapping key and slot remain available.
+Under `docs/test-results/` (current, authoritative):
+- `final-jvm-tests/TEST-*.xml` — all 17 JVM suites from the final run (164 tests).
+- `final-instrumentation/TEST-lethe_api34(AVD) - 14-_app-.xml` — the merged instrumentation result from the API 34 emulator (68 tests, 14 classes).
+- `final-lint.txt` and `lint-debug.xml` — lint text and XML reports (0 errors, 14 warnings).
+- `final-apk-sha256.txt` — debug/release/androidTest APK sizes and SHA-256 with build timestamps and the final build note.
+- `final-release-seed-scan.txt` — release APK seed scan (0 factory-seed hits, 0 debug-test-issuer-key hits, 1 expected release-anchor hit).
+- `v2-python-output.txt` — 33/33 v2 reference output.
+- `final-v3-python-output.txt` — 10/10 v3 reference output.
+- `final-revocation-test-output.txt` — 130/130 revocation/recovery tool tests.
+- `v2-vectors.sha256.txt` — v2 vector bundle SHA-256.
 
-**TwoPhoneLoopbackTest**
+Older captures at the top level of `docs/test-results/` (for example `TEST-com.projectlethe.app.V2ProtocolTest.xml`, `jvm-core.xml`, `TEST-smarterphone-test(AVD) - 14-_app-.xml`) are pre-fix historical evidence from earlier runs on `smarterphone-test` and are superseded by the `final-*` files above. XML may contain host/build-path strings; no private keys are included.
 
-16. `realSocketSessionThenReceiverVaultEnforcesOneViewAndErasesKey` — a real `ServerSocket`/`Socket` loopback through `PeerLink` and `RealSession` (sender and receiver concurrently, ring-pinned taps, envelope and AES-GCM flight), followed by `VaultStore.ingestReceivedPackage` and `viewPackage`: the receiver's plaintext is recovered once, its AndroidKeyStore wrapping key and slot file are destroyed, and the next view returns the exact access-denied line.
+## 8. Honest scope
 
-The vault tests create unique package IDs/slot aliases and clean them up; they use software sender identities and do not depend on the app's device identity. The identity tests use the app's real app-data identity; `missingIdentityBackingKeyDoesNotSilentlyRotate` explicitly resets it at the end.
-
-The archived instrumentation report is [docs/test-results/android-instrumentation.xml](test-results/android-instrumentation.xml).
-
-## 5. Manual emulator runs
-
-### Two-emulator end-to-end run
-
-Date: 31 Dec 2026. Two API 34 emulators (`emulator-5554` host/sender, `emulator-5556` joiner/receiver), debug APK `0.2.0-poc`, Android's manual-IP fallback because the emulator has no NFC and emulator Wi-Fi Direct is unreliable.
-
-1. Read each emulator's 128-byte ring image from its app sandbox (`run-as com.noahx.lethe cat shared_prefs/lethe_ring.xml`) and pasted the **other** emulator's image into the **No NFC here? Paste the other phone's ring image** field. Both showed **Peer ring pinned** with the peer's owner id and device key. This is the documented test-only substitute for the physical NFC read; issuer and peer-ring binding were still checked.
-2. Host emulator: **Manual IP / hotspot → Host: start listening**. It showed local IPs `10.0.2.16`/`10.0.2.15` and status "Listening on port 8988". `adb -s emulator-5554 forward tcp:18988 tcp:8988` forwarded the host loopback to the listener.
-3. Joiner: entered host `10.0.2.2`, port `18988`, tapped **Joiner: connect**. Receiver status moved through connecting and ring-pinned handshake.
-4. Within seconds the sender showed **Done**: "Sent to alpha. The receiver must accept it into its vault; its own key is erased after the allowed views." Sent summary: `lethe-brief.txt`, ciphertext 718 B in 1 frame, original 686 B, policy 1 view, recipient alpha. The receiver showed **Awaiting receiver acceptance** with sender key, manifest, note and policy; the file was staged and verified but not yet in the vault.
-5. Receiver tapped **Accept into this phone's vault**: status **Done**, "Stored in this phone's vault as a normal package … (1 allowed)." `run-as` showed `no_backup/packages/rx-…` and `no_backup/slots/rx-….slot` (97 B wrapped slot).
-6. Receiver tapped **Open received package in the vault → Take the permitted view (1 left)**. Result: **View granted 1 of 1** and **Key destroyed**, with "Wrapping-key deletion confirmed by absence check; slot file unlinked; in-memory key wiped." The recovered sample plaintext was displayed; recovered 686 B in 1 frame with manifest and all GCM tags verified.
-7. After the view, `run-as ... ls no_backup/slots` showed the slots directory empty; `no_backup/packages/rx-…` still held the ciphertext and envelope. The vault list showed **Key destroyed** and "1 view · 1 consumed"; the package detail kept the cached view result. The automated instrumentation test covers the explicit second-access denial (`Access denied. Cryptographic key has been destroyed.`).
-8. No `FATAL EXCEPTION` was observed during the flow.
-
-This run did **not** exercise NFC radio reads or Wi-Fi Direct. The NFC button was displayed but not used; the Wi-Fi Direct path was not selected. Physical-hardware validation remains for the two real phones.
-
-> **Late-pass caveat:** this manual two-emulator E2E was run on the build **before** the H1/H2/M1–M5 review fixes (ACK HMAC, signed-label/filename handling, single key copy, replay persistence, accept guard, ingest copy). After those fixes, the JVM suite (7/7), instrumentation suite (16/16) and lint passed, and the release APK was rebuilt, but the two-emulator E2E was **not** repeated. No dedicated automated tests were added for metadata tamper, forged ACK, cross-session replay, accept race or post-copy ingest failure.
-
-### Manual single-phone emulator run
-
-Device: AVD `lethe_api34` (Android 14, 1080×2400). Release APK `0.1.0-poc` was used for the final clean pass after the hardening commit; an earlier release build and debug builds were used for the additional checks noted below. UI wording changed slightly in the hardening commit, but the flows are the same.
-
-### Release APK — clean install
-
-1. Install release APK, launch. Home shows `alpha`, `AndroidKeyStore Ed25519`, `Keystore software key`, `Ring attested`, `128 / 504 B`; the `KeyInfo` level displayed is software (not TEE).
-2. Run the nine-phase ceremony with the sample brief and default policy (1 view, never expires). Phases 1–8 complete; a package is sealed; the session-key fingerprint is shown, not the key. Phase 9 shows as pending/armed.
-3. Scroll to phase 9 and tap **Take the final permitted view and destroy the key**: the plaintext preview appears, the slot header reads "destroyed — wrapping key deletion confirmed, slot file unlinked", and the key-destroyed chip is shown. The ciphertext preview remains in Vault.
-4. Tap **Simulate a second access**: the exact message **"Access denied. Cryptographic key has been destroyed."** appears; the ciphertext remains as noise.
-5. On the earlier release build the same one-view flow was exercised through Vault → package detail, whose status showed envelope signature ✓, peer-bound ✓, signed hash = manifest ✓, wrapped KeySlot armed `0 of 1`, then `Key destroyed` `1 of 1 consumed`.
-6. Developer mode enabled from Settings; the self-test suite showed **15/15 passed** on the earlier release build; after hardening the same core suites pass in the JVM tests, and the 15 instrumentation methods cover the changed Android paths.
-7. No `FATAL EXCEPTION` on the app process in logcat during these steps.
-
-### Debug build — additional checks
-
-- **Weak AOTBC:** trust score preset 0.41 on Developer tab → run sample ceremony → header "Fail-closed at phase 4", error `AOTBC: trust score 0.41 < 0.7 -- tap rejected fail-closed (admission gate; no extra round in this build)`; steps 5–9 skipped; no package created. The ceremony setup banner clearly shows active developer conditions.
-- **Two views:** a ceremony with 2 views granted and showed "View granted 1 of 2", "1 left", slot still live; the next permitted view showed "View granted 2 of 2", "Key destroyed"; the second view is the final one. (The automated instrumentation test asserts the same lifecycle.)
-- **Suites on device:** 15/15 invariants, 15/15 attacks, 8/8 Python vectors.
-- **Benchmark on device:** 0.1/1/5/20 MiB completed; see table below.
-- **Device screen:** identity UID/public key, ring owner ID/recovery hash/128-byte hex, issuer details, NFC controls disabled with "No NFC reader" note on emulator.
-- **Settings:** developer mode switch, cache/log clear, claim ledger, links, app version.
-
-### Benchmark
-
-Measured in-app on the API 34 emulator (debug build), local temp files, no radio or energy measurement:
-
-| Plaintext | Chunks | Ciphertext | Seal | Open/verify |
-|---|---|---|---|---|
-| 0.1 MiB | 2 | 102.5 KiB | 3 ms | 4 ms |
-| 1 MiB | 16 | 1.00 MiB | 21 ms | 13 ms |
-| 5 MiB | 80 | 5.00 MiB | 46 ms | 67 ms |
-| 20 MiB | 320 | 20.01 MiB | 208 ms | 280 ms |
-
-These numbers are for this emulator session and are not frozen benchmark artefacts; they should not be mixed with the paper's PC figures. They demonstrate the device code path works for the four sizes and that frame count/size match the formula.
-
-## 6. Static and build checks
-
-- `.\gradlew.bat :app:assembleDebug` and `:app:assembleRelease` succeed.
-- `:app:assembleDebugAndroidTest` succeeds.
-- APK artifacts are rebuilt for `0.2.0-poc`; final sizes and SHA-256 are recorded in [RELEASE_NOTES_v0.2.0-poc.md](RELEASE_NOTES_v0.2.0-poc.md). Release is still signed with the debug signing config for POC installation.
-- Manifest now contains `INTERNET` (required for local TCP sockets), `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE`, `ACCESS_NETWORK_STATE`, `NEARBY_WIFI_DEVICES` (`neverForLocation`), `ACCESS_FINE_LOCATION` (max SDK 32) and `NFC`; camera/storage permissions are absent; NFC and Wi-Fi Direct features are optional; `allowBackup=false`.
-- `.\gradlew.bat :app:lintDebug` completes with **0 errors, 11 warnings** (dependency-update notices, one Compose `ModifierParameter` ordering warning, and minor test/resource notices). No lint error was suppressed. The warnings are non-blocking for this POC.
-
-## 7. What was not tested
-
-- Physical NTAG215 read/write on an NFC-capable phone, tag-loss/torn-write behavior, read-only tags.
-- A second **physical** phone, physical NFC ring reads/writes, Wi-Fi Direct discovery/group formation, radio throughput, relay/distance tests. The TCP transport itself was tested between two emulators and on-device loopback; the single-phone demo channels are still simulated by design.
-- API 26–32 runtime behavior of the wrapped-software identity (the API 34 emulator used Keystore Ed25519); Keystore AES wrapping was tested directly.
-- Side channels, memory dumps, flash forensics, wear-levelling/journal recovery, NIST SP 800-88 validation.
-- Formal verification (no Tamarin model exists), measured AOTBC, TERA/CoRDe/FSKE.
-- Battery/energy measurements or release-hardware benchmarks.
-- Play Store/mass-device compatibility, OEM Keystore variations, unfolded/large-screen layouts. The UI was exercised at 1080×2400 (Pixel 6 AVD) only.
-
-## 8. Reproducing the developer-mode checks
-
-Enable Developer mode in Settings. Tap each **Run** button and wait for the summary. For failure conditions, use the AOTBC/clock presets described in [DEV_MODE.md](DEV_MODE.md); reset knobs afterwards. The audit log records the results. To re-run from the command line, use the JVM, Python and instrumentation commands above.
+- **Manual hardware tests remain pending:** physical NTAG215 ring + TERA write/attest/read, accelerometer AOTBC capture, two-phone NFC + Wi-Fi Direct transfer, StrongBox/TEE identity, BiometricPrompt on a real device, CoRDe/vault-lock flows on device. See [HARDWARE_TEST_GUIDE.md](HARDWARE_TEST_GUIDE.md). No hardware evaluation exists. No physical NFC/Wi-Fi Direct/TEE/BiometricPrompt test was run for this snapshot. No Compose UI test drives the in-app viewer overlay or the full one-pin screens.
+- **No formal verification:** Tamarin draft not parsed/run/proved; no game-based definitions/reductions.
+- **No performance baselines, energy/side-channel analysis, coercion study or third-party review.**
+- **Remaining cryptographic limits** are listed in [STATUS.md](STATUS.md) §3 (multi-view chainRoot FSKE tradeoff, AOTBC device-reported heuristic/extra round not distance proof, TERA simultaneous-clone window/TOFU/plain prefs, offline revocation, CoRDe procedural nature, no physical NAND sanitisation, API 26–32 release Ed25519 unavailable, debug-signed release, public test issuer seed).

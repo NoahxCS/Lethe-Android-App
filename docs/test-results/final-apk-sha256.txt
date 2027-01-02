@@ -1,0 +1,38 @@
+LETHE Android APK hashes — 2027-01-02 post-audit remediation (final build)
+===========================================================================
+Host: Windows; repo root C:\Users\noahb\Downloads\Lethe_latest\android
+Captured: 2027-01-02 ~17:10 local, after FLAG_SECURE was restored, the
+OneCeremonyPerTransferInstrumentationTest was added, the final UI claims
+pass ("Security & limits" card in Settings) landed, the duplicate
+MainActivity comment was removed (comment-only debug line-number shift),
+and the final JVM/instrumentation/lint runs were archived.
+
+Debug APK   app/build/outputs/apk/debug/app-debug.apk
+  Size:     23,996,082 bytes
+  SHA-256:  942FB9D20983FC304B8EC508993F3C68FF4872CC4B5B165B5FE73420E13C371B
+  Build:    2027-01-02 17:08:11 local
+  Factory mode: true (documented public test issuer seed compiled in, expected)
+
+Release APK app/build/outputs/apk/release/app-release.apk
+  Size:     16,404,608 bytes
+  SHA-256:  EFB129FD326ABCEB34EBB28B7225DCEC5728C312238F012BA6713DA748202E28
+  Build:    2027-01-02 16:15:25 local — rebuilt after the final UI claims pass
+  Factory mode: false (verifier-only; no factory seed; pins the separate
+  release issuer public anchor 8fe343fc...4cb09f44)
+  Signing:   debug key (documented POC limitation)
+
+AndroidTest APK app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  Size:     1,229,938 bytes
+  SHA-256:  873FCBC34A6901989E04B22ED30452CA2516CA6C96FE8F427D967F56220995AB
+  Build:    2027-01-02 16:18:16 local
+
+Release seed scan: see final-release-seed-scan.txt. The final release APK
+(SHA-256 EFB129FD...) was scanned: 0 factory-seed hits, 0 debug-test-issuer
+public-key hits, 1 expected release-anchor hit in classes2.dex.
+
+Test counts for this tree: JVM 164/164 (17 suites), instrumentation 68/68
+(14 classes), lint 0 errors / 14 warnings.
+
+No re-sync is pending: the tables in docs/STATUS.md, docs/TESTING.md,
+docs/REMEDIATION_2027-01-02.md, docs/CHANGELOG_V2.md, docs/AUDIT_SUMMARY_V2.md
+and the READMEs carry these final values.

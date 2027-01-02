@@ -7,4 +7,6 @@
 gradlew text eol=lf
 gradlew.bat text eol=crlf
 *.sh text eol=lf
-
+# Vector bundles are hashed byte-for-byte by the JVM/Python vector tests.
+# Keep LF on every platform so the recorded SHA-256 values are reproducible.
+*_vectors.json text eol=lf

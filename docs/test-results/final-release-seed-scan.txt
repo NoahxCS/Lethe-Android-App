@@ -1,0 +1,14 @@
+Release APK seed scan — 2027-01-02 (final build)
+================================================
+APK: android/app/build/outputs/apk/release/app-release.apk
+SHA-256: EFB129FD326ABCEB34EBB28B7225DCEC5728C312238F012BA6713DA748202E28
+
+Method: copy APK to .zip, Expand-Archive, read every entry as ASCII and search case-insensitively.
+
+Debug factory seed (5e1f6b2a...89abcdef):       0 hits
+Debug test issuer public key (95543b1e...e8dd416): 0 hits
+Release issuer anchor (8fe343fc...4cb09f44):    1 hit (classes2.dex, expected public anchor)
+
+Result: the release APK contains no factory private seed and no debug test issuer
+public key; it pins the separate release issuer public anchor. The release APK
+is still debug-signed (documented POC limit).

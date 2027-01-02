@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.projectlethe.app.TeraTapBindingTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2027-01-02T10:27:50" hostname="NOAH_PRO_7I" time="0.03">
+  <properties/>
+  <testcase name="explicitOwnTeraProofVerifiedAndSyncedWithAutoCounter" classname="com.projectlethe.app.TeraTapBindingTest" time="0.006"/>
+  <testcase name="normalAuditStoresLastSeenOnlyAfterAllGatesPass" classname="com.projectlethe.app.TeraTapBindingTest" time="0.005"/>
+  <testcase name="peerCounterCommittedOnlyAfterAllAuditAndExtraGatesPass" classname="com.projectlethe.app.TeraTapBindingTest" time="0.003"/>
+  <testcase name="peerCounterMonotonicPinnedAndCallbackRules" classname="com.projectlethe.app.TeraTapBindingTest" time="0.009"/>
+  <testcase name="v3BuildersEmitMetaTeraAndAuditRequiresItForV3Devices" classname="com.projectlethe.app.TeraTapBindingTest" time="0.003"/>
+  <testcase name="mismatchedOrTamperedTeraRecordRejected" classname="com.projectlethe.app.TeraTapBindingTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

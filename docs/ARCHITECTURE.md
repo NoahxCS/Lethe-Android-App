@@ -1,3 +1,5 @@
+> **Historical v1 documentation — superseded.** This file describes the pre-v2/v3 Android app and is retained for history. Current behaviour, claims, evidence and limits are in [STATUS.md](STATUS.md), [AUDIT_LEAD_2027-01-02_FINAL.md](AUDIT_LEAD_2027-01-02_FINAL.md), [PROTOCOL_V3.md](PROTOCOL_V3.md) and [SECURITY_V2.md](SECURITY_V2.md).
+
 # LETHE Android — architecture
 
 This document explains how the Android app is put together. The byte-level protocol and the paper mapping live in [PROTOCOL.md](PROTOCOL.md) and [SPEC_CONFORMANCE.md](SPEC_CONFORMANCE.md); this file is the engineering map.

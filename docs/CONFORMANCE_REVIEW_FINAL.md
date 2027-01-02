@@ -1,4 +1,9 @@
+> **Historical v1 documentation — superseded.** This file describes the pre-v2/v3 Android app and is retained for history. Current behaviour, claims, evidence and limits are in [STATUS.md](STATUS.md), [AUDIT_LEAD_2027-01-02_FINAL.md](AUDIT_LEAD_2027-01-02_FINAL.md), [PROTOCOL_V3.md](PROTOCOL_V3.md) and [SECURITY_V2.md](SECURITY_V2.md).
+
 # LETHE Android — Final Residual Re-review (`d0d1e75`)
+
+
+> **Provenance note (2027-01-01):** this historical review was an internal AI-assisted review by a delegated subagent using the same provider/model family as the implementation (`tokenharbor/deepseek-v4.1-flash-1214`), not an independent human/third-party audit. Earlier "independent" wording was corrected. See `AGENT_LOG.md` and `AUDIT_SUMMARY_V2.md`.
 
 **Target:** `d0d1e75413530b09e07e1ec45e8ecc395f0bd756` — `fix(android): close follow-up review residuals (H5/R1, M-A, M-B)` (delta on `bfb188b`).
 **Review date:** 31 Dec 2026

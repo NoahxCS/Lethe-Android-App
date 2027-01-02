@@ -1,3 +1,5 @@
+> **Historical v1 documentation — superseded.** This file describes the pre-v2/v3 Android app and is retained for history. Current behaviour, claims, evidence and limits are in [STATUS.md](STATUS.md), [AUDIT_LEAD_2027-01-02_FINAL.md](AUDIT_LEAD_2027-01-02_FINAL.md), [PROTOCOL_V3.md](PROTOCOL_V3.md) and [SECURITY_V2.md](SECURITY_V2.md).
+
 # Security, threat model and claim ledger
 
 This build is a research proof-of-concept. It must not be presented as "unhackable", "formally verified", "NIST compliant", "quantum-safe", or "hardware-backed" unless the specific positive check was observed. The paper's evidentiary discipline is preserved here.

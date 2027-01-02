@@ -1,3 +1,5 @@
+> **Historical v1 documentation — superseded.** This file describes the pre-v2/v3 Android app and is retained for history. Current behaviour, claims, evidence and limits are in [STATUS.md](STATUS.md), [AUDIT_LEAD_2027-01-02_FINAL.md](AUDIT_LEAD_2027-01-02_FINAL.md), [PROTOCOL_V3.md](PROTOCOL_V3.md) and [SECURITY_V2.md](SECURITY_V2.md).
+
 # LETHE Android — protocol and byte formats
 
 This is the implementation reference for the Android port. It mirrors the paper's byte atlas and the reference core under `_reference/` (not committed) and records the Android-specific integration choices. The complete independent requirement matrix is in [SPEC_CONFORMANCE.md](SPEC_CONFORMANCE.md); the frozen interop vectors are in [TEST_VECTORS.md](TEST_VECTORS.md).
@@ -82,7 +84,7 @@ signature = Ed25519(device_sk, canon(M))
 verify    = Ed25519_verify(ring.device_pub, signature, canon(M))
 ```
 
-`json.dumps(meta, sort_keys=True)` uses CPython's **default separators** `", "` and `": "` and ASCII escaping. This is the reference v1 format; [PythonJson.kt](../app/src/main/java/com/noahx/lethe/core/PythonJson.kt) reproduces it for the protocol's value domain (strings, integers, booleans, null, and `trust_score` rounded to 3 decimals). Floating values in the signed metadata are restricted to `[0,1]` rounded to three decimals, where JVM and CPython shortest-round-trip rendering agree. The Python oracle vector checks prove byte equality for meta rendering, including 1.0/0.0 and non-integer values.
+`json.dumps(meta, sort_keys=True)` uses CPython's **default separators** `", "` and `": "` and ASCII escaping. This is the reference v1 format; [PythonJson.kt](../app/src/main/java/com/projectlethe/app/core/PythonJson.kt) reproduces it for the protocol's value domain (strings, integers, booleans, null, and `trust_score` rounded to 3 decimals). Floating values in the signed metadata are restricted to `[0,1]` rounded to three decimals, where JVM and CPython shortest-round-trip rendering agree. The Python oracle vector checks prove byte equality for meta rendering, including 1.0/0.0 and non-integer values.
 
 ### 3.3 Android hardening (wire format unchanged)
 

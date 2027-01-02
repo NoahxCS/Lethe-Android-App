@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.projectlethe.app.RealSessionV3ExtraTeraTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2027-01-02T10:27:50" hostname="NOAH_PRO_7I" time="0.137">
+  <properties/>
+  <testcase name="tamperedExtraChallengeRequestFailsFreshnessBinding" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.011"/>
+  <testcase name="weakSenderTapTriggersSignedExtraRoundAndSucceeds" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.02"/>
+  <testcase name="teraPinnedAndMonotonicCountersEnforcedInRealSession" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.025"/>
+  <testcase name="tamperedExtraSignatureFailsClosed" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.008"/>
+  <testcase name="weakReceiverTapTriggersSymmetricSignedExtraRound" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.017"/>
+  <testcase name="strongScoresUseNoExtraRoundAndReportTeraCounters" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.017"/>
+  <testcase name="incompleteTeraIdentityFailsClosed" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.001"/>
+  <testcase name="hardGateAttestationFalseFailsImmediatelyWithoutExtraFrames" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.005"/>
+  <testcase name="weakSenderWithoutExtraAotbcFailsClosed" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.006"/>
+  <testcase name="bothTapsWeakRequireTwoSignedExtrasAndSucceed" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.019"/>
+  <testcase name="weakReceiverWithoutExtraAotbcFailsClosed" classname="com.projectlethe.app.RealSessionV3ExtraTeraTest" time="0.006"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

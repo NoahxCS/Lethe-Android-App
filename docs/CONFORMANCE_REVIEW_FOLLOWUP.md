@@ -1,4 +1,9 @@
+> **Historical v1 documentation — superseded.** This file describes the pre-v2/v3 Android app and is retained for history. Current behaviour, claims, evidence and limits are in [STATUS.md](STATUS.md), [AUDIT_LEAD_2027-01-02_FINAL.md](AUDIT_LEAD_2027-01-02_FINAL.md), [PROTOCOL_V3.md](PROTOCOL_V3.md) and [SECURITY_V2.md](SECURITY_V2.md).
+
 # LETHE Android — Follow-up Conformance Review (`bfb188b`)
+
+
+> **Provenance note (2027-01-01):** this historical review was an internal AI-assisted review by a delegated subagent using the same provider/model family as the implementation (`tokenharbor/deepseek-v4.1-flash-1214`), not an independent human/third-party audit. Earlier "independent" wording was corrected. See `AGENT_LOG.md` and `AUDIT_SUMMARY_V2.md`.
 
 **Follow-up target:** commit `bfb188b0549a7fcdf86ee387543dee7af41c36fd` — `fix(android): verify key deletion and preserve identity/slots on transient errors` (on top of `7c9bf0f`).
 
@@ -15,7 +20,7 @@
 BUILD SUCCESSFUL in 7s
 ```
 
-The XML report (`app/build/test-results/testDebugUnitTest/TEST-com.noahx.lethe.CoreProtocolTest.xml`) records **3 tests, 0 failures, 0 errors**: 15/15 invariants, 15/15 attack scenarios, and 8/8 Python-vector groups. The instrumentation artefact `docs/test-results/android-instrumentation.xml` records **14 tests, 0 failures, 0 errors** on `lethe_api34(AVD) - 14`; the lead reports 14/14 passed. I did **not** re-run instrumentation or an emulator, and no physical NFC hardware was available. The new tests are present and their names/coverage are listed below.
+The XML report (`app/build/test-results/testDebugUnitTest/TEST-com.projectlethe.app.CoreProtocolTest.xml`) records **3 tests, 0 failures, 0 errors**: 15/15 invariants, 15/15 attack scenarios, and 8/8 Python-vector groups. The instrumentation artefact `docs/test-results/android-instrumentation.xml` records **14 tests, 0 failures, 0 errors** on `lethe_api34(AVD) - 14`; the lead reports 14/14 passed. I did **not** re-run instrumentation or an emulator, and no physical NFC hardware was available. The new tests are present and their names/coverage are listed below.
 
 ---
 

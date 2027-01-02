@@ -217,7 +217,7 @@ The README's "504 usable bytes / ~376 B free" is the **raw user-memory** view (5
 
 ### 2.4 NDEF record strategy and byte-exactness
 
-- **MIME type:** `application/vnd.lethe.ring` — the app core already defines `Ring.NDEF_MIME_TYPE` ([`Ring.kt`](../app/src/main/java/com/noahx/lethe/core/Ring.kt)). Use it as the **only** record. The payload is `Ring.pack()`, exactly 128 bytes. No JSON, no Base64, no URI, no text record.
+- **MIME type:** `application/vnd.lethe.ring` — the app core already defines `Ring.NDEF_MIME_TYPE` ([`Ring.kt`](../app/src/main/java/com/projectlethe/app/core/Ring.kt)). Use it as the **only** record. The payload is `Ring.pack()`, exactly 128 bytes. No JSON, no Base64, no URI, no text record.
 - **Alternative:** an external type via `NdefRecord.createExternal("lethe.dev", "ring", payload)` is also reasonable for generic tag deployments. It maps to `vnd.android.nfc://ext/lethe.dev:ring`. For this app-owned tag, the MIME type is simpler and matches the existing constant.
 - **Do not use an Android Application Record (AAR)** for an offline ring. If the app is missing, an AAR can send the user to Google Play, which contradicts the offline POC. The first/only record is the ring.
 - **Strict read:** require exactly one record, `TNF_MIME_MEDIA`, type bytes equal to the MIME string, and payload length exactly 128. Reject anything else. Do not parse the NDEF message bytes as the ring image.
@@ -477,7 +477,7 @@ The app manifest at the time of this survey was minimal (`<application android:l
 
 ### 3.6 QR-code OOB for taps
 
-- Use QR for the **signed tap JSON**, not for the file. `TapMessage.toJson()` already produces compact JSON with Base64 fields ([`Tap.kt`](../app/src/main/java/com/noahx/lethe/core/Tap.kt)). At the reference labels, Tap1 is ~660 bytes and Tap2 ~746 bytes; a single QR at ECC M can carry that, but it is dense. Render with a quiet zone, high contrast, and a generous size; test scanning on the actual phones. If scanning is unreliable, split into two QR frames or offer a copy/paste fallback; do not change the protocol bytes.
+- Use QR for the **signed tap JSON**, not for the file. `TapMessage.toJson()` already produces compact JSON with Base64 fields ([`Tap.kt`](../app/src/main/java/com/projectlethe/app/core/Tap.kt)). At the reference labels, Tap1 is ~660 bytes and Tap2 ~746 bytes; a single QR at ECC M can carry that, but it is dense. Render with a quiet zone, high contrast, and a generous size; test scanning on the actual phones. If scanning is unreliable, split into two QR frames or offer a copy/paste fallback; do not change the protocol bytes.
 - The scanner is an untrusted input: decode JSON, strict-parse it, verify the ring issuer seal and tap signature, and run the same replay/freshness checks as any other transport. A QR is not authentication by itself.
 - Generation needs no permission; scanning needs `CAMERA`. Use an on-device/bundled scanner so the POC stays offline (for example, ZXing core for generation and ML Kit's bundled barcode model or a ZXing-based scanner for decoding). The app currently has neither dependency; adding a camera/scanner stack is a real APK-size and permission cost, so keep QR optional behind a build flag if the simulated demo is the default.
 - QR scanning on a single emulator is not a reliable test. Unit-test encode/decode and use the simulated tap channel there; test the camera path on two physical devices.
@@ -513,7 +513,7 @@ Sources: [Android 14 behavior changes](https://developer.android.com/about/versi
 
 ### 4.1 Layout and semantics (what must be preserved)
 
-The reference `KeySlot` blob is 68 bytes: a 36-byte big-endian header `>QIQQII` (magic `0x4C45544845`, created, views, max_views, expires_at, key_len) followed by the 32-byte AES key ([SPEC_CONFORMANCE.md](SPEC_CONFORMANCE.md); [`KeySlot.kt`](../app/src/main/java/com/noahx/lethe/core/KeySlot.kt)). The core `tryView()` is lazy: the final permitted view increments and persists `views`, and destruction happens on the next over-budget/expiry access. The app's `destroyIfConsumed()` is the eager app-layer choice to destroy immediately after the final permitted view. There is no background timer; expiry is checked when `tryView()` is called.
+The reference `KeySlot` blob is 68 bytes: a 36-byte big-endian header `>QIQQII` (magic `0x4C45544845`, created, views, max_views, expires_at, key_len) followed by the 32-byte AES key ([SPEC_CONFORMANCE.md](SPEC_CONFORMANCE.md); [`KeySlot.kt`](../app/src/main/java/com/projectlethe/app/core/KeySlot.kt)). The core `tryView()` is lazy: the final permitted view increments and persists `views`, and destruction happens on the next over-budget/expiry access. The app's `destroyIfConsumed()` is the eager app-layer choice to destroy immediately after the final permitted view. There is no background timer; expiry is checked when `tryView()` is called.
 
 The 68-byte raw format is a **reference codec**, not a safe production on-disk format: it contains the raw key. On Android, do not write it directly to a file. Keep the logical layout for interoperability/tests, but wrap it at rest.
 
@@ -631,7 +631,7 @@ Snapshot at 2026-12-31 19:07 IST. The environment is changing while other teamma
 
 | Item | Verified result | Implication |
 |---|---|---|
-| SDK root | `C:\Users\noahb\AppData\Local\Android\Sdk`; `local.properties` points to it; `ANDROID_HOME` and `ANDROID_SDK_ROOT` are empty | Gradle should use `local.properties`; don't rely on environment variables |
+| SDK root | `C:\Users\<user>\AppData\Local\Android\Sdk`; `local.properties` points to it; `ANDROID_HOME` and `ANDROID_SDK_ROOT` are empty | Gradle should use `local.properties`; don't rely on environment variables |
 | Installed SDK packages | `platforms;android-34` (rev 3), `build-tools;34.0.0`, `platform-tools 37.0.3`, `emulator 37.3.10`, `cmdline-tools;latest` | `compileSdk 34` has a matching platform; no other API platform installed |
 | System image | `system-images\android-34\google_apis\x86_64` exists but contains only `.installer`; it is not listed by `sdkmanager --list_installed` | The image is not complete/registered; install it before creating an AVD |
 | AVDs | `avdmanager list avd` → none | No emulator instance yet |
@@ -716,5 +716,5 @@ Re-check the snapshot with:
 
 - [SPEC_CONFORMANCE.md](SPEC_CONFORMANCE.md) — protocol obligations, tap sizes, KeySlot layout, Android integration requirements.
 - [TEST_VECTORS.md](TEST_VECTORS.md) — deterministic ring/tap/key vectors.
-- [`app/src/main/java/com/noahx/lethe/core/Ring.kt`](../app/src/main/java/com/noahx/lethe/core/Ring.kt), [`Tap.kt`](../app/src/main/java/com/noahx/lethe/core/Tap.kt), [`KeySlot.kt`](../app/src/main/java/com/noahx/lethe/core/KeySlot.kt), [`Crypto.kt`](../app/src/main/java/com/noahx/lethe/core/Crypto.kt).
+- [`app/src/main/java/com/projectlethe/app/core/Ring.kt`](../app/src/main/java/com/projectlethe/app/core/Ring.kt), [`Tap.kt`](../app/src/main/java/com/projectlethe/app/core/Tap.kt), [`KeySlot.kt`](../app/src/main/java/com/projectlethe/app/core/KeySlot.kt), [`Crypto.kt`](../app/src/main/java/com/projectlethe/app/core/Crypto.kt).
 - [`app/build.gradle.kts`](../app/build.gradle.kts) — minSdk 26, compile/target 34, BouncyCastle 1.78.1.

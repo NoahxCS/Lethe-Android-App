@@ -5,8 +5,8 @@ This file records the delegated work, the model/provider used, and the validatio
 ## 1. Session context
 
 - **Root agent:** `lead` (DeepSeek Harness desktop session).
-- **User request:** build the Android app for `The-Peacemaker/Project_LETHE` per the repo and paper, add Developer mode, document as work proceeds, use git, and push to `NoahxCS/Lethe-Android-App`.
-- **Working directory:** `C:\Users\noahb\Downloads\Lethe` (the workspace itself is the Android repo; upstream reference material lived in the ignored `_reference/` folder).
+- **User request:** build the Android app for `The-Peacemaker/Project_LETHE` per the repo and paper, add Developer mode, document as work proceeds, use git, and push to `The-Peacemaker/Lethe-Android-App`.
+- **Working directory:** `C:\Users\<user>\Downloads\Lethe` (the workspace itself is the Android repo; upstream reference material lived in the ignored `_reference/` folder).
 - **Subagent model requirement:** all delegated subagents were explicitly requested with provider `tokenharbor`, model `deepseek-v4.1-flash-1214` (DeepSeek V4.1 Flash 1214). The DSH profile initially allowed only the parent route; the host subagent model-selection setting was enabled for the single route `tokenharbor/deepseek-v4.1-flash-1214`, and every subagent call used that provider/model.
 - **Date:** 31 Dec 2026 (Asia/Calcutta).
 
@@ -14,7 +14,7 @@ This file records the delegated work, the model/provider used, and the validatio
 
 | Agent | Task | Scope / write area | Output | Status |
 |---|---|---|---|---|
-| `vectors` | task-1 — deterministic Python reference vectors and interop harness | `tools/`, `docs/TEST_VECTORS.md` | `tools/generate_vectors.py`, `tools/vectors/lethe_vectors.json` (361,421 B, SHA-256 `5f3cd349…92f32`), `tools/check_reference.py`, `docs/TEST_VECTORS.md` | **Completed.** Regeneration byte-identical; 10/10 cross-checks; upstream suites 15/15 with fresh issuer; identified upstream issuer fixture issue. |
+| `vectors` | task-1 — deterministic Python reference vectors and interop harness | `tools/`, `docs/TEST_VECTORS.md` | `tools/generate_vectors.py`, `tools/vectors/lethe_vectors.json` (361,426 B, SHA-256 `6c296635…92f32`), `tools/check_reference.py`, `docs/TEST_VECTORS.md` | **Completed.** Regeneration byte-identical; 10/10 cross-checks; upstream suites 15/15 with fresh issuer; identified upstream issuer fixture issue. |
 | `conformance` | task-2 — independent protocol/security conformance dossier | `docs/SPEC_CONFORMANCE.md` | Full 9-phase requirement matrix, 15 invariants/15 attacks mapping, Android obligations, claim ledger, 12-point checklist | **Completed.** Flagged issuer fixture gap, canonicalization, envelope binding, atomic output, Keystore claims, KeySlot storage, replay persistence, transport reality, claim hygiene. |
 | `platform` | task-3 — Android Keystore/NFC/transport/storage feasibility research | `docs/ANDROID_PLATFORM_NOTES.md` | 720-line source-backed notes: Keystore Ed25519 API 33+ probe recipe, wrapped fallback, NDEF MIME record strategy, transport options, KeySlot wrapping design, environment facts | **Completed.** Recommended Keystore-as-signer-only with raw-key BC verification, no StrongBox for Ed25519, per-package Keystore AES wrapping key deletion, NDEF static ring (not tap transport), logical single-device channels + QR/hotspot for future two-phone work. |
 | `conformance` | task-4 — independent review of finished implementation | `docs/CONFORMANCE_REVIEW.md` | Review of commit `7c9bf0f` against SPEC_CONFORMANCE, code, tests | **Completed.** PASS for scoped single-phone POC; no Blocker; four High findings (H1–H4). |
@@ -24,13 +24,13 @@ This file records the delegated work, the model/provider used, and the validatio
 | `conformance` | task-8 — final short re-review of residual-fix commit `d0d1e75` | `docs/CONFORMANCE_REVIEW_FINAL.md` | Closure of H5/R1, M-A, M-B, docs/tests | **Completed.** PASS for single-phone POC; no Blocker/High/Medium; re-ran JVM 4/4. |
 | `platform` | task-9 — final short re-review of residual-fix commit `d0d1e75` | `docs/PLATFORM_REVIEW_FINAL.md` | Closure of R1–R6/L items | **Completed.** PASS; no High/Blocking; R1–R4/R6 closed; only Low/accepted residuals. |
 | `wifi-researcher` | task-1 — Wi-Fi Direct + local-socket transport research for the two-phone flow | `docs/WIFI_DIRECT_NOTES.md` | Permissions API 26–34, host/joiner group flow, socket addressing, pitfalls, two-emulator `adb forward` recipe | **Completed.** Notes delivered and used for the v0.2.0 `WifiDirectManager`/`PeerLink`/manual-IP design; flagged location-mode and stale-group pitfalls. |
-| `twophone-review` | v0.2.0 independent review of the real two-phone link, UI, receiver ingestion and tests | `docs/TWO_PHONE_REVIEW.md` | Findings with file:line evidence, verdict, limits | **Completed.** No Critical bypass; 2 High (unsigned labels, duplicate AES key), 5 Medium; lead late-pass response appended. Not re-reviewed. |
+| `twophone-review` | v0.2.0 internal AI-assisted review of the real two-phone link, UI, receiver ingestion and tests | `docs/TWO_PHONE_REVIEW.md` | Findings with file:line evidence, verdict, limits | **Completed.** No Critical bypass; 2 High (unsigned labels, duplicate AES key), 5 Medium; lead late-pass response appended. Not re-reviewed. |
 
 All three initial agents were managed subagents using `tokenharbor/deepseek-v4.1-flash-1214`; they shared the filesystem, not the lead's conversation. The lead reviewed their outputs and integrated/implemented the app.
 
 ## 3. Lead work (summary)
 
-1. **Recon:** downloaded the upstream archive, read `lethe/*.py`, the 15 self-tests, 15 attacks, the product demo and the full paper/dossier text; located the DSH subagent selection setting, enabled the tokenharbor route; verified GitHub auth as `NoahxCS` and the empty target repo; installed the Android emulator and API 34 system image; created AVD `lethe_api34`.
+1. **Recon:** downloaded the upstream archive, read `lethe/*.py`, the 15 self-tests, 15 attacks, the product demo and the full paper/dossier text; located the DSH subagent selection setting, enabled the tokenharbor route; verified GitHub auth as `The-Peacemaker` and the empty target repo; installed the Android emulator and API 34 system image; created AVD `lethe_api34`.
 2. **Core port (commit `dc6effe`):** implemented the protocol core in pure Kotlin — Python-compatible JSON canonicalization, Ed25519/X25519/HKDF via BouncyCastle, AES-GCM via JCE, ring, tap transcript, handshake with hardening, streamed flight, PCCP, KeySlot; wrote 15 invariants, 15 attacks and 8 vector-check groups; first JVM run passed all.
 3. **Android platform layer:** implemented `KeystoreEd25519` (probe/generate/sign/raw SPKI extraction), `KeystoreCrypto` (versioned AES-GCM wrapping), `IdentityStore` (probe → Keystore Ed25519, else wrapped software; recovery from missing backing key), `RingStore`, `SealedKeySlotStore` (per-package wrapping key, inspect/reconcile/delete), `VaultStore` (creation with dry-run verify, policy/peer/hash binding, atomic open, eager destroy, expiry cleanup, delete), `PocIssuer`, `ReplayStore`, `DevSettings`, `DevLog`, `NfcRing`.
 4. **Ceremony runner:** phases 1–8 with real crypto, fresh virtual Bravo, real Keystore signing for Alpha, logical field/flight, phase-7 dry-run, signed envelope, wrapped KeySlot; fail-closed outcomes at AOTBC/freshness failures; stage timestamps for UI cards.
@@ -106,7 +106,7 @@ The user asked for real end-to-end operation rather than the single-phone simula
 - Lead implemented the framed socket channel, Wi-Fi Direct manager, manual-IP helper, sender/receiver `RealSession`, peer-ring pinning (NFC read plus documented paste fallback), receiver vault ingestion, transfer UI and Home/navigation changes.
 - Tests: JVM **7/7** methods (4 prior + 3 real-session), instrumentation **16/16** (15 prior + real TCP loopback + receiver vault one-view erasure).
 - Manual two-emulator run over manual IP / `adb forward` completed send → receive → accept → one view → key destroyed; slots directory empty. NFC and Wi-Fi Direct were **not** exercised on hardware.
-- A fourth independent review (`twophone-review`, same provider/model) is recorded in [TWO_PHONE_REVIEW.md](TWO_PHONE_REVIEW.md). It returned **changes required** with 2 High and 5 Medium findings and no Critical bypass. The lead made a late-pass fix set and appended a response to that file: H1/H2/M1/M3/M4/M5 and most Low items addressed, M2 by wording. The fixes were not independently re-reviewed, the two-emulator E2E was not repeated after them, and no dedicated tests were added for them. JVM 7/7, instrumentation 16/16 and lint 0 errors passed after the fixes.
+- A fourth review (`twophone-review`, internal AI-assisted, same provider/model, not independent) is recorded in [TWO_PHONE_REVIEW.md](TWO_PHONE_REVIEW.md). It returned **changes required** with 2 High and 5 Medium findings and no Critical bypass. The lead made a late-pass fix set and appended a response to that file: H1/H2/M1/M3/M4/M5 and most Low items addressed, M2 by wording. The fixes were not independently re-reviewed, the two-emulator E2E was not repeated after them, and no dedicated tests were added for them. JVM 7/7, instrumentation 16/16 and lint 0 errors passed after the fixes.
 
 ## 6. Git history
 
@@ -119,7 +119,7 @@ The user asked for real end-to-end operation rather than the single-phone simula
 | final docs/release commit | README, architecture/protocol/security/dev/testing/status/agent docs, screenshots, reviews/follow-ups, release metadata |
 | v0.2.0 commit | real two-phone flow: framed TCP transport, Wi-Fi Direct + manual IP, NFC/pasted peer-ring pin, sender-first Tap1/Tap2, receiver vault ingestion, transfer UI, JVM + loopback tests, docs/release |
 
-The remote is `https://github.com/NoahxCS/Lethe-Android-App` (branch `main`).
+The remote is `https://github.com/The-Peacemaker/Project_LETHE/tree/main/android` (branch `main`).
 
 ## 7. Reusable verification commands
 
@@ -138,3 +138,12 @@ The remote is `https://github.com/NoahxCS/Lethe-Android-App` (branch `main`).
 python tools/generate_vectors.py
 python tools/check_reference.py
 ```
+
+## 8. Adversarial audit and remediation (2027-01-01/02)
+
+- **Provenance:** all delegated review and audit subagents (including the five adversarial audits: crypto/protocol, Android/hardware, claims/evidence, red-team, patent/novelty) used the same provider/model family as the implementation (`tokenharbor/deepseek-v4.1-flash-1214`) in separate contexts. There is no human reviewer identity, affiliation or signature. Reviews are **internal AI-assisted**, **not independent** human/third-party audits. Earlier wording "independent review" in `REVIEW_V2_FINAL.md` and `PAPER_NOTES_V2.md` was corrected.
+- **Audit reports (kept intact as evidence):** `AUDIT_CRYPTO_PROTOCOL.md`, `AUDIT_ANDROID_HARDWARE.md`, `AUDIT_CLAIMS_EVIDENCE.md`, `AUDIT_REDTEAM.md`, `AUDIT_PATENT_NOVELTY.md`; consolidated verdict in `AUDIT_SUMMARY_V2.md`.
+- **Headline outcomes:** primitives/wire formats real and byte-consistent; v2 Android flow implemented; several headline claims overclaimed/false (FSKE forward secrecy, measured AOTBC admission security, TERA clone-proof/issuer-attested, CoRDe undetectable/no-indicators/no-package-list-while-locked, issuer trust anchor from public test seed, crypto-erasure vs plaintext cache, cryptographic time-lock, independent review, orphan-sweep emulator validation, root NIST/resistant/v1-green claims); low novel delta/standard composition (engineering/systematisation report defensible; defensive publication preferred over broad patent).
+- **Doc remediation:** all target docs updated for honest limits; root README legacy NIST/"resistant"/stale checklist corrected and marked historical; `REVIEW_V2_FINAL.md` relabelled and given a superseding §9 verdict (**PASS WITH FIXES after remediation; remaining accepted limitations listed**); `STATUS.md`/`TESTING.md` synced with verified code fixes and final counts/hashes; `docs/test-results/v2-python-output.txt` archived.
+- **Code remediation (parallel agent; status verified in `STATUS.md`):** AOTBC hard range gates + removed passing defaults; CoRDe PIN minimum 6 + confirmation fields + neutralized UI/log copy; `visiblePackages` hides packages while locked (Home/top bar) with `UiStateTest`; Developer route blocked while locked; TERA interrupted-attestation repair; orphan-slot sweep test; recovery/rotate device public key visibility; exact-count assertions. Remaining open items listed in `STATUS.md`.
+- **Root fixture remediation (parallel agent):** root v1 Python issuer fixture (`lethe/ring.py`, `lethe/issuer.pub`, `.gitignore`) was updated; final v1 run status recorded in root README / `STATUS.md`.
