@@ -47,8 +47,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.projectlethe.app.data.PackageSummaryV2
 import com.projectlethe.app.data.PocIssuer
+import com.projectlethe.app.data.ThemeMode
 import com.projectlethe.app.ui.theme.LetheAmber
 import com.projectlethe.app.ui.theme.LetheBlue
+import com.projectlethe.app.ui.theme.LetheChipBorderTop
+import com.projectlethe.app.ui.theme.LetheChipBottom
 import com.projectlethe.app.ui.theme.LetheMuted
 import com.projectlethe.app.ui.theme.LetheRose
 import com.projectlethe.app.ui.theme.LetheSurfaceHigh
@@ -141,6 +144,33 @@ fun SettingsScreen(ui: LetheUiState, viewModel: LetheViewModel) {
                     modifier = Modifier.fillMaxWidth(),
                     minHeight = 48.dp
                 )
+            }
+        }
+
+        item(key = "theme") {
+            LetheCard {
+                SectionLabel("Appearance")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Theme",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LetheText
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Light, Pure Black or Midnight. The background is a solid colour; only the glass surfaces use a soft sheen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LetheMuted,
+                    lineHeight = 18.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                ChipRow {
+                    ThemeMode.values().forEach { mode ->
+                        ChoiceChip(mode.label, ui.themeMode == mode) {
+                            viewModel.setTheme(mode)
+                        }
+                    }
+                }
             }
         }
 
@@ -337,11 +367,11 @@ fun SettingsScreen(ui: LetheUiState, viewModel: LetheViewModel) {
                         onCheckedChange = { viewModel.setDeveloperMode(it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF3F7DF2),
+                            checkedTrackColor = LetheBlue,
                             checkedBorderColor = Color.Transparent,
-                            uncheckedThumbColor = Color(0xFFE8ECF5),
-                            uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-                            uncheckedBorderColor = Color.White.copy(alpha = 0.22f)
+                            uncheckedThumbColor = LetheText,
+                            uncheckedTrackColor = LetheChipBottom,
+                            uncheckedBorderColor = LetheChipBorderTop
                         )
                     )
                 }
@@ -590,12 +620,12 @@ private fun ReservedPackageRow(
             .fillMaxWidth()
             .clip(shape)
             .background(
-                if (selected) LetheBlue.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f),
+                if (selected) LetheBlue.copy(alpha = 0.14f) else LetheChipBottom,
                 shape
             )
             .border(
                 width = 1.dp,
-                color = if (selected) LetheBlue.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
+                color = if (selected) LetheBlue.copy(alpha = 0.55f) else LetheChipBorderTop,
                 shape = shape
             )
             .clickable(role = Role.RadioButton, onClick = onClick)

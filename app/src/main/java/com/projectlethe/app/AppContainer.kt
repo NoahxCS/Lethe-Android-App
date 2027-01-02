@@ -13,6 +13,7 @@ import com.projectlethe.app.data.RevocationStore
 import com.projectlethe.app.data.RingStore
 import com.projectlethe.app.data.SealedKeySlotStore
 import com.projectlethe.app.data.TeraStore
+import com.projectlethe.app.data.ThemeStore
 import com.projectlethe.app.data.VaultStoreV2
 
 data class DeviceState(
@@ -44,6 +45,7 @@ class AppContainer(context: Context) {
     val vaultStore = VaultStoreV2(appContext, slotStore, logger)
     val replayStore = ReplayStore(appContext)
     val teraStore = TeraStore(appContext)
+    val themeStore = ThemeStore(appContext)
     val cordeStore = CoRDeStore(appContext, logger)
 
     val vectorJson: String by lazy {

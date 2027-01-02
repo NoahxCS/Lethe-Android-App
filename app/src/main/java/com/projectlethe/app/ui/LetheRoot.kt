@@ -46,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,11 +57,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.projectlethe.app.data.BiometricGate
 import com.projectlethe.app.data.DeviceIdentity
 import com.projectlethe.app.data.PocIssuer
+import com.projectlethe.app.data.ThemeMode
 import com.projectlethe.app.ui.theme.LetheBlue
 import com.projectlethe.app.ui.theme.LetheMuted
 import com.projectlethe.app.ui.theme.LetheRose
+import com.projectlethe.app.ui.theme.LetheSurfaceHigh
 import com.projectlethe.app.ui.theme.LetheTeal
 import com.projectlethe.app.ui.theme.LetheText
+import com.projectlethe.app.ui.theme.LetheTheme
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_VAULT = "vault"
@@ -86,6 +91,14 @@ fun LetheRoot(viewModel: LetheViewModel = viewModel()) {
     // D-BIO: bind the current FragmentActivity to the ViewModel's signing gate.
     val context = LocalContext.current
     val activity = context.findActivity() as? FragmentActivity
+    val view = LocalView.current
+    LaunchedEffect(ui.themeMode) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        val light = ui.themeMode == ThemeMode.LIGHT
+        controller.isAppearanceLightStatusBars = light
+        controller.isAppearanceLightNavigationBars = light
+    }
     DisposableEffect(activity) {
         viewModel.setBiometricAuthenticator(
             if (activity != null) {
@@ -138,7 +151,8 @@ fun LetheRoot(viewModel: LetheViewModel = viewModel()) {
         }
     }
 
-    LetheBackdrop {
+    LetheTheme(themeMode = ui.themeMode) {
+        LetheBackdrop {
         val fatalError = ui.fatalError
         val effectiveDevEnabled = ui.devEnabled && !locked
         when {
@@ -185,7 +199,7 @@ fun LetheRoot(viewModel: LetheViewModel = viewModel()) {
                         SnackbarHost(snackbarHostState) { data ->
                             Snackbar(
                                 snackbarData = data,
-                                containerColor = Color(0xFF161B26),
+                                containerColor = LetheSurfaceHigh,
                                 contentColor = LetheText,
                                 actionColor = LetheBlue,
                                 shape = RoundedCornerShape(20.dp)
@@ -254,6 +268,7 @@ fun LetheRoot(viewModel: LetheViewModel = viewModel()) {
                     )
                 }
             }
+        }
         }
     }
 }

@@ -73,10 +73,39 @@ import com.projectlethe.app.ui.theme.LetheAuroraTeal
 import com.projectlethe.app.ui.theme.LetheAuroraWarm
 import com.projectlethe.app.ui.theme.LetheBg
 import com.projectlethe.app.ui.theme.LetheBlue
+import com.projectlethe.app.ui.theme.LetheChipBorderBottom
+import com.projectlethe.app.ui.theme.LetheChipBorderTop
+import com.projectlethe.app.ui.theme.LetheChipBottom
+import com.projectlethe.app.ui.theme.LetheChipTop
+import com.projectlethe.app.ui.theme.LetheDestructiveBottom
+import com.projectlethe.app.ui.theme.LetheDestructiveText
+import com.projectlethe.app.ui.theme.LetheDestructiveTop
+import com.projectlethe.app.ui.theme.LetheGlassBorderBottom
+import com.projectlethe.app.ui.theme.LetheGlassBorderMid
+import com.projectlethe.app.ui.theme.LetheGlassBorderSoft
+import com.projectlethe.app.ui.theme.LetheGlassBorderTop
+import com.projectlethe.app.ui.theme.LetheGlassBottom
+import com.projectlethe.app.ui.theme.LetheGlassButtonBottom
+import com.projectlethe.app.ui.theme.LetheGlassButtonText
+import com.projectlethe.app.ui.theme.LetheGlassButtonTop
+import com.projectlethe.app.ui.theme.LetheGlassHighlightTop
+import com.projectlethe.app.ui.theme.LetheGlassShadow
+import com.projectlethe.app.ui.theme.LetheGlassTop
 import com.projectlethe.app.ui.theme.LetheInk
 import com.projectlethe.app.ui.theme.LetheMuted
+import com.projectlethe.app.ui.theme.LetheNavSelectedBorder
+import com.projectlethe.app.ui.theme.LetheNavSelectedBottom
+import com.projectlethe.app.ui.theme.LetheNavSelectedText
+import com.projectlethe.app.ui.theme.LetheNavSelectedTop
+import com.projectlethe.app.ui.theme.LetheNavTint
 import com.projectlethe.app.ui.theme.LetheOutline
+import com.projectlethe.app.ui.theme.LethePrimaryBottom
+import com.projectlethe.app.ui.theme.LethePrimaryText
+import com.projectlethe.app.ui.theme.LethePrimaryTop
 import com.projectlethe.app.ui.theme.LetheRose
+import com.projectlethe.app.ui.theme.LetheSelectedBottom
+import com.projectlethe.app.ui.theme.LetheSelectedText
+import com.projectlethe.app.ui.theme.LetheSelectedTop
 import com.projectlethe.app.ui.theme.LetheShapeCard
 import com.projectlethe.app.ui.theme.LetheShapePanel
 import com.projectlethe.app.ui.theme.LetheShapePill
@@ -85,6 +114,10 @@ import com.projectlethe.app.ui.theme.LetheSurfaceHigh
 import com.projectlethe.app.ui.theme.LetheSurfaceHighest
 import com.projectlethe.app.ui.theme.LetheTeal
 import com.projectlethe.app.ui.theme.LetheText
+import com.projectlethe.app.ui.theme.LetheTintedBottom
+import com.projectlethe.app.ui.theme.LetheTintedText
+import com.projectlethe.app.ui.theme.LetheTintedTop
+import com.projectlethe.app.ui.theme.LetheWell
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
@@ -117,19 +150,19 @@ fun Modifier.glassSurface(
             elevation = elevation,
             shape = shape,
             clip = false,
-            ambientColor = Color.Black.copy(alpha = 0.55f),
-            spotColor = Color.Black.copy(alpha = 0.55f)
+            ambientColor = LetheGlassShadow,
+            spotColor = LetheGlassShadow
         )
     }
     modifier = modifier.clip(shape)
     modifier = modifier.drawWithCache {
         val fill = Brush.verticalGradient(
-            colors = listOf(Color.White.copy(alpha = 0.135f), Color.White.copy(alpha = 0.055f)),
+            colors = listOf(LetheGlassTop, LetheGlassBottom),
             startY = 0f,
             endY = size.height
         )
         val highlight = Brush.verticalGradient(
-            colors = listOf(Color.White.copy(alpha = 0.085f), Color.Transparent),
+            colors = listOf(LetheGlassHighlightTop, Color.Transparent),
             startY = 0f,
             endY = size.height * 0.42f
         )
@@ -159,9 +192,9 @@ fun Modifier.glassSurface(
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.30f),
-                Color.White.copy(alpha = 0.10f),
-                Color.White.copy(alpha = 0.045f)
+                LetheGlassBorderTop,
+                LetheGlassBorderMid,
+                LetheGlassBorderBottom
             )
         )
     }
@@ -180,19 +213,8 @@ fun Modifier.glassSurface(
  */
 @Composable
 fun GlassBackground(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize().background(LetheBg)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color(0xFF0B1120),
-                    0.42f to Color(0xFF070A12),
-                    1f to Color(0xFF04060A)
-                )
-            )
-        }
-        AuroraBlobs(modifier = Modifier.fillMaxSize())
-        GrainOverlay(modifier = Modifier.fillMaxSize())
-    }
+    // Solid theme background. No gradient, aurora or grain.
+    Box(modifier = modifier.fillMaxSize().background(LetheBg))
 }
 
 @Composable
@@ -590,14 +612,14 @@ fun ChoiceChip(
 ) {
     val shape = LetheShapePill
     val fill = if (selected) {
-        Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE4EAF6)))
+        Brush.verticalGradient(listOf(LetheSelectedTop, LetheSelectedBottom))
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.045f)))
+        Brush.verticalGradient(listOf(LetheChipTop, LetheChipBottom))
     }
     val edge = if (selected) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.9f), Color.White.copy(alpha = 0.35f)))
+        Brush.verticalGradient(listOf(LetheSelectedTop, LetheSelectedBottom))
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.07f)))
+        Brush.verticalGradient(listOf(LetheChipBorderTop, LetheChipBorderBottom))
     }
     Box(
         modifier = modifier
@@ -611,7 +633,7 @@ fun ChoiceChip(
     ) {
         Text(
             text = text,
-            color = if (selected) LetheInk else LetheText,
+            color = if (selected) LetheSelectedText else LetheText,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
@@ -632,8 +654,8 @@ fun MonoBlock(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xFF05070C).copy(alpha = 0.62f), shape)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+            .background(LetheWell, shape)
+            .border(1.dp, LetheGlassBorderSoft, shape)
             .then(
                 if (maxHeight != null) {
                     Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())
@@ -718,7 +740,7 @@ fun GradientRule(modifier: Modifier = Modifier) {
                 Brush.horizontalGradient(
                     listOf(
                         Color.Transparent,
-                        Color.White.copy(alpha = 0.16f),
+                        LetheGlassBorderTop,
                         Color.Transparent
                     )
                 )
@@ -769,33 +791,33 @@ fun PillButton(
     )
     val shape = LetheShapePill
     val contentColor = when (style) {
-        PillButtonStyle.Primary -> LetheInk
-        PillButtonStyle.Tinted -> LetheInk
-        PillButtonStyle.Glass -> LetheText
-        PillButtonStyle.Destructive -> Color(0xFFFFDDE2)
+        PillButtonStyle.Primary -> LethePrimaryText
+        PillButtonStyle.Tinted -> LetheTintedText
+        PillButtonStyle.Glass -> LetheGlassButtonText
+        PillButtonStyle.Destructive -> LetheDestructiveText
     }
     val fill = when (style) {
-        PillButtonStyle.Primary -> Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE2E8F4)))
-        PillButtonStyle.Tinted -> Brush.verticalGradient(listOf(Color(0xFFC4D9FF), Color(0xFF93B7FF)))
+        PillButtonStyle.Primary -> Brush.verticalGradient(listOf(LethePrimaryTop, LethePrimaryBottom))
+        PillButtonStyle.Tinted -> Brush.verticalGradient(listOf(LetheTintedTop, LetheTintedBottom))
         PillButtonStyle.Glass -> Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.075f))
+            listOf(LetheGlassButtonTop, LetheGlassButtonBottom)
         )
         PillButtonStyle.Destructive -> Brush.verticalGradient(
-            listOf(LetheRose.copy(alpha = 0.30f), LetheRose.copy(alpha = 0.14f))
+            listOf(LetheDestructiveTop, LetheDestructiveBottom)
         )
     }
     val edge = when (style) {
         PillButtonStyle.Primary -> Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.20f))
+            listOf(LetheGlassBorderTop, LetheGlassBorderBottom)
         )
         PillButtonStyle.Tinted -> Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.65f), Color.White.copy(alpha = 0.15f))
+            listOf(LetheGlassBorderMid, LetheGlassBorderBottom)
         )
         PillButtonStyle.Glass -> Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.10f))
+            listOf(LetheGlassBorderTop, LetheGlassBorderMid)
         )
         PillButtonStyle.Destructive -> Brush.verticalGradient(
-            listOf(LetheRose.copy(alpha = 0.65f), LetheRose.copy(alpha = 0.25f))
+            listOf(LetheDestructiveTop, LetheDestructiveBottom)
         )
     }
     val shadowElevation = if (style == PillButtonStyle.Glass) 0.dp else 14.dp
@@ -813,8 +835,8 @@ fun PillButton(
                         elevation = shadowElevation,
                         shape = shape,
                         clip = false,
-                        ambientColor = Color.Black.copy(alpha = 0.5f),
-                        spotColor = Color.Black.copy(alpha = 0.5f)
+                        ambientColor = LetheGlassShadow,
+                        spotColor = LetheGlassShadow
                     )
                 } else {
                     Modifier
@@ -904,14 +926,14 @@ fun GlassIconButton(
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.07f))
+                    listOf(LetheGlassButtonTop, LetheGlassButtonBottom)
                 ),
                 shape
             )
             .border(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f))
+                    listOf(LetheGlassBorderTop, LetheGlassBorderMid)
                 ),
                 shape = shape
             )
@@ -1036,7 +1058,7 @@ fun GlassNavBar(
             .fillMaxWidth()
             .glassSurface(
                 shape = shape,
-                tint = Color(0xFF0A0E17).copy(alpha = 0.55f),
+                tint = LetheNavTint,
                 elevation = 26.dp
             )
             .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -1056,11 +1078,11 @@ fun GlassNavBar(
                             Modifier
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.07f))
+                                        listOf(LetheNavSelectedTop, LetheNavSelectedBottom)
                                     ),
                                     itemShape
                                 )
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), itemShape)
+                                .border(1.dp, LetheNavSelectedBorder, itemShape)
                         } else {
                             Modifier
                         }
@@ -1073,7 +1095,7 @@ fun GlassNavBar(
                 Icon(
                     imageVector = item.icon,
                     contentDescription = item.label,
-                    tint = if (selected) LetheBlue else LetheMuted,
+                    tint = if (selected) LetheNavSelectedText else LetheMuted,
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.height(3.dp))
@@ -1081,7 +1103,7 @@ fun GlassNavBar(
                     text = item.label,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) Color(0xFFDCE8FF) else LetheMuted,
+                    color = if (selected) LetheNavSelectedText else LetheMuted,
                     maxLines = 1
                 )
             }
@@ -1145,7 +1167,7 @@ fun LetheDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(28.dp),
-        containerColor = Color(0xFF161B26),
+        containerColor = LetheSurfaceHigh,
         titleContentColor = LetheText,
         textContentColor = LetheMuted,
         title = {
@@ -1178,14 +1200,14 @@ fun letheTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedTextColor = LetheText,
     unfocusedTextColor = LetheText,
     disabledTextColor = LetheMuted.copy(alpha = 0.55f),
-    focusedContainerColor = Color.White.copy(alpha = 0.05f),
-    unfocusedContainerColor = Color.White.copy(alpha = 0.035f),
-    disabledContainerColor = Color.White.copy(alpha = 0.02f),
+    focusedContainerColor = LetheChipTop,
+    unfocusedContainerColor = LetheChipBottom,
+    disabledContainerColor = LetheChipBottom.copy(alpha = 0.5f),
     cursorColor = LetheBlue,
     errorCursorColor = LetheRose,
     focusedBorderColor = LetheBlue.copy(alpha = 0.85f),
-    unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-    disabledBorderColor = Color.White.copy(alpha = 0.07f),
+    unfocusedBorderColor = LetheChipBorderTop,
+    disabledBorderColor = LetheChipBorderBottom,
     errorBorderColor = LetheRose,
     focusedLabelColor = LetheBlue,
     unfocusedLabelColor = LetheMuted,
@@ -1197,5 +1219,5 @@ fun letheTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     unfocusedSupportingTextColor = LetheMuted,
     errorSupportingTextColor = LetheRose,
     errorTextColor = LetheText,
-    errorContainerColor = Color.White.copy(alpha = 0.035f)
+    errorContainerColor = LetheChipBottom
 )

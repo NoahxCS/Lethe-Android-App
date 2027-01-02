@@ -89,11 +89,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.projectlethe.app.data.ViewOutcomeV2
 import com.projectlethe.app.ui.theme.LetheAmber
 import com.projectlethe.app.ui.theme.LetheBlue
+import com.projectlethe.app.ui.theme.LetheGlassBorderSoft
 import com.projectlethe.app.ui.theme.LetheMuted
 import com.projectlethe.app.ui.theme.LetheRose
 import com.projectlethe.app.ui.theme.LetheSurface
 import com.projectlethe.app.ui.theme.LetheTeal
 import com.projectlethe.app.ui.theme.LetheText
+import com.projectlethe.app.ui.theme.LetheWell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -955,8 +957,8 @@ private fun BinaryContent(content: ViewerLoad.Binary) {
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(wellShape)
-                .background(Color(0xFF05070C).copy(alpha = 0.62f), wellShape)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), wellShape)
+            .background(LetheWell, wellShape)
+            .border(1.dp, LetheGlassBorderSoft, wellShape)
         ) {
             Column(
                 modifier = Modifier

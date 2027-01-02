@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.projectlethe.app.ui.theme.LetheAmber
 import com.projectlethe.app.ui.theme.LetheBlue
+import com.projectlethe.app.ui.theme.LetheGlassBorderMid
+import com.projectlethe.app.ui.theme.LetheGlassFill
 import com.projectlethe.app.ui.theme.LetheMuted
 import com.projectlethe.app.ui.theme.LetheShapePanel
 import com.projectlethe.app.ui.theme.LetheTeal
@@ -270,7 +272,7 @@ fun HomeScreen(
 private fun HeroCard(onSend: () -> Unit, onReceive: () -> Unit, onOpenVault: () -> Unit) {
     GlassPanel(
         shape = LetheShapePanel,
-        sheen = LetheBlue.copy(alpha = 0.26f),
+        sheen = Color.Transparent,
         contentPadding = PaddingValues(24.dp),
         elevation = 28.dp
     ) {
@@ -327,7 +329,7 @@ private fun HeroCard(onSend: () -> Unit, onReceive: () -> Unit, onOpenVault: () 
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color.White.copy(alpha = 0.045f))
+                .background(LetheGlassFill)
                 .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -365,7 +367,7 @@ private fun HeroDivider() {
         modifier = Modifier
             .width(1.dp)
             .height(28.dp)
-            .background(Color.White.copy(alpha = 0.10f))
+            .background(LetheGlassBorderMid)
     )
 }
 

@@ -8,6 +8,7 @@ import com.projectlethe.app.core.v2.PolicyV2
 import com.projectlethe.app.data.DeviceIdentity
 import com.projectlethe.app.data.LogEntry
 import com.projectlethe.app.data.PackageSummaryV2
+import com.projectlethe.app.data.ThemeMode
 import com.projectlethe.app.data.ViewOutcomeV2
 import com.projectlethe.app.selftest.SuiteResult
 
@@ -184,6 +185,8 @@ data class LetheUiState(
     val open: OpenUi? = null,
     /** Full-screen in-app viewer for the currently decrypted package copy. */
     val viewer: ViewerUi? = null,
+    /** Selected app theme; the background is a solid colour. */
+    val themeMode: ThemeMode = ThemeMode.MIDNIGHT,
     val devEnabled: Boolean = false,
     // CoRDe / vault gate
     val coRdeEnabled: Boolean = false,

@@ -26,6 +26,7 @@ import com.projectlethe.app.data.LogEntry
 import com.projectlethe.app.data.PackageSummaryV2
 import com.projectlethe.app.data.PocIssuer
 import com.projectlethe.app.data.TeraStore
+import com.projectlethe.app.data.ThemeMode
 import com.projectlethe.app.data.ViewOutcomeV2
 import com.projectlethe.app.domain.CeremonyGrant
 import com.projectlethe.app.link.FrameChannel
@@ -207,7 +208,8 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
                             coRdeDecoyId = container.cordeStore.decoyId(),
                             ringError = null,
                             revocation = revocation,
-                            ownRingRevoked = false
+                            ownRingRevoked = false,
+                            themeMode = container.themeStore.load()
                         )
                     } catch (e: Exception) {
                         val revocation = loadRevocationStatus()
@@ -222,7 +224,8 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
                             coRdeDecoyId = runCatching { container.cordeStore.decoyId() }.getOrNull(),
                             ringError = e.message ?: e::class.java.simpleName,
                             revocation = revocation,
-                            ownRingRevoked = (e.message ?: "").contains("revoked", ignoreCase = true)
+                            ownRingRevoked = (e.message ?: "").contains("revoked", ignoreCase = true),
+                            themeMode = container.themeStore.load()
                         )
                     }
                 }
@@ -247,7 +250,8 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
                             revocationEntries = loaded.revocation.entries,
                             revocationHash = loaded.revocation.hash,
                             revocationError = loaded.revocation.error,
-                            ownRingRevoked = loaded.ownRingRevoked
+                            ownRingRevoked = loaded.ownRingRevoked,
+                        themeMode = loaded.themeMode
                         )
                     }
                     return@launch
@@ -279,7 +283,8 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
                         revocationEntries = loaded.revocation.entries,
                         revocationHash = loaded.revocation.hash,
                         revocationError = loaded.revocation.error,
-                        ownRingRevoked = loaded.ownRingRevoked
+                        ownRingRevoked = loaded.ownRingRevoked,
+                        themeMode = loaded.themeMode
                     )
                 }
             } catch (e: Exception) {
@@ -307,7 +312,8 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
         val coRdeDecoyId: String?,
         val ringError: String?,
         val revocation: RevocationUi,
-        val ownRingRevoked: Boolean
+        val ownRingRevoked: Boolean,
+        val themeMode: ThemeMode
     )
 
     private data class RevocationUi(
@@ -397,7 +403,8 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
                 coRdeDecoyId = container.cordeStore.decoyId(),
                 ringError = null,
                 revocation = loadRevocationStatus(),
-                ownRingRevoked = false
+                ownRingRevoked = false,
+                            themeMode = container.themeStore.load()
             )
         }
         val current = _ui.value
@@ -427,7 +434,8 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
                 revocationEntries = loaded.revocation.entries,
                 revocationHash = loaded.revocation.hash,
                 revocationError = loaded.revocation.error,
-                ownRingRevoked = loaded.ownRingRevoked
+                ownRingRevoked = loaded.ownRingRevoked,
+                        themeMode = loaded.themeMode
             )
         }
     }
@@ -480,6 +488,13 @@ class LetheViewModel(application: Application) : AndroidViewModel(application) {
                 notify(e.message ?: "Could not rename device", true)
             }
         }
+    }
+
+    fun setTheme(mode: ThemeMode) {
+        if (_ui.value.themeMode == mode) return
+        container.themeStore.save(mode)
+        _ui.update { it.copy(themeMode = mode) }
+        withContextLog("INFO", "settings", "Theme set to ${mode.label}")
     }
 
     fun setDeveloperMode(enabled: Boolean) {
