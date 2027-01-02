@@ -54,4 +54,4 @@ The two user-reported defects are fixed and covered; the `FLAG_SECURE` release b
 
 ---
 
-**Lead note (post-audit artifact sync).** After this re-audit, the duplicate comment at MainActivity.kt lines 24–25 was removed. That comment-only edit shifted Kotlin debug line numbers and changed the debug APK hash from FB12647…BDF0DEE to 942FB9D2…E13C371B; the release APK (EFB129FD…48202E28) is unchanged. The final instrumentation was re-run against the current debug APK: **68/68, 0 failures**. No behavior changed; the PASS verdict is unchanged.
+**Lead note (post-audit artifact sync).** After this re-audit, the duplicate comment at MainActivity.kt lines 24–25 was removed. That comment-only edit shifted Kotlin debug line numbers and changed the debug APK hash from 0FB12647…BDF0DEE to 942FB9D2…E13C371B; the release APK (EFB129FD…48202E28) is unchanged. The final instrumentation was re-run against the current debug APK: **68/68, 0 failures**. No behavior changed; the PASS verdict is unchanged.
