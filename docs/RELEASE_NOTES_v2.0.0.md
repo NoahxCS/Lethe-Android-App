@@ -1,12 +1,17 @@
-# LETHE Android v2.0.0 — v2/v3 POC build (2027-01-02)
+# LETHE Android v2.0.0 — v2/v3 release (Light / Pure Black / Midnight)
 
 **Tag:** `v2.0.0` · **Source:** `The-Peacemaker/Project_LETHE` @ `6e623fe` + the
 2027-01-02 post-audit remediation · **App:** `com.projectlethe.app`,
 `versionName 2.0.0`, `versionCode 3` · **Status:** research proof-of-concept,
-prerelease, **not safe for real secrets**.
+full release (not a prerelease), **not safe for real secrets**.
 
 ## What changed in this build
 
+- **Three themes: Light, Pure Black and Midnight.** Selectable in
+  **Settings → Appearance → Theme**, persisted in app-private preferences.
+  The app background is now a **solid theme colour** (no aurora/gradient);
+  glass surfaces, pills, chips, the bottom navigation, text fields and
+  system-bar icons adapt per theme. Midnight is the default.
 - **One ring read = one file transfer.** The pinned peer ceremony (ring + TERA
   baseline + AOTBC + extra verification tap) is consumed at session start;
   success, cancel, discard and failure all burn it. A fresh NFC ring read is
@@ -46,13 +51,14 @@ prerelease, **not safe for real secrets**.
 | Python reference | v2 **33/33**, v3 **10/10**, revocation **130/130** |
 | Release seed scan | 0 factory-seed hits, 0 debug-test-issuer hits, 1 expected release-anchor hit |
 | Independent final re-audit | **PASS** — no remaining Blocker/High |
+| Theme visual QA | Light / Pure Black / Midnight checked on API 34 emulator |
 
 **APKs in this release**
 
 | File | Size | SHA-256 | Notes |
 |---|---|---|---|
-| `app-debug.apk` | 23,996,082 B | `942FB9D20983FC304B8EC508993F3C68FF4872CC4B5B165B5FE73420E13C371B` | Factory-enabled; public test issuer seed compiled in (expected). Debug-signed. |
-| `app-release.apk` | 16,404,608 B | `EFB129FD326ABCEB34EBB28B7225DCEC5728C312238F012BA6713DA748202E28` | Verifier-only; no factory seed; pins the separate release anchor `8fe343fc…4cb09f44`. Debug-signed. |
+| `app-debug.apk` | 22,954,662 B | `5D4E7F57F024752718FFE50CA7FD6345FFD4914A26A5E843E771FF7BEA94D55F` | Factory-enabled; public test issuer seed compiled in (expected). Debug-signed. |
+| `app-release.apk` | 16,420,992 B | `037EE7F8BF290C90C55AAA551D95FF03B8C2B77C416B4E05673B41BCC2A69C06` | Verifier-only; no factory seed; pins the separate release anchor `8fe343fc…4cb09f44`. Debug-signed. |
 
 Both APKs are debug-signed (documented POC limitation). The debug APK is for
 factory/testing use; the release APK is verifier-only and requires a
